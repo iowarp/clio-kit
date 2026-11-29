@@ -145,6 +145,10 @@ class SceneChart:
             rep.XArrayName = x
         if display.get("y") is not None:
             rep.SeriesVisibility = list(display["y"])
+        y = list(display.get("y") or [])
+        self.view.BottomAxisTitle = x or "row"
+        # Several lines share the left axis; the legend names them instead.
+        self.view.LeftAxisTitle = y[0] if len(y) == 1 else ""
         if not display.get("visible", True):
             self.simple.Hide(proxy, self.view)
 

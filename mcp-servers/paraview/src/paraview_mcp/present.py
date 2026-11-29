@@ -84,6 +84,15 @@ def chart_line(display: dict[str, Any]) -> str:
     return f"line chart of {y} against {x}"
 
 
+def chart_axes(summary: dict[str, Any]) -> str | None:
+    """The scene's chart line, if it is drawn as a chart."""
+    for item in summary.get("objects") or []:
+        display = item.get("display") or {}
+        if display.get("representation") == "Line":
+            return chart_line(display)
+    return None
+
+
 def time_line(time_state: dict[str, Any]) -> str:
     if time_state.get("chart"):
         rows = int(time_state.get("rows") or 0)

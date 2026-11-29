@@ -475,9 +475,11 @@ async def open_view(
         + present.drawn_text(summary.get("drawn"), summary.get("shown"))
     )
     if summary.get("already_open"):
+        axes = present.chart_axes(summary) if (x or y) else None
+        shown = f"shown again, now as a {axes}," if axes else "shown again"
         text = (
             f"Scene {summary['scene']} is already open in its view; that view is "
-            "shown again and no new view was opened. Use scene_state(scene=...) to "
+            f"{shown} and no new view was opened. Use scene_state(scene=...) to "
             "read a view without opening it.\n" + text
         )
     views = present.views_lines(summary.get("views") or [])
