@@ -421,6 +421,12 @@
     const parts = [];
     parts.push('ParaView view of ' + (state.dataset || 'scene ' + state.scene) + ' (scene id ' + state.scene + ').');
     const t = state.time || {};
+    if (t.chart) {
+      let line = 'A line chart of a table of ' + (t.rows || 0) + ' row(s)';
+      if (t.follow_latest !== false) line += ', redrawn as rows arrive.';
+      else line += ', parked by the person; ' + (t.newer_rows || 0) + ' newer row(s) exist.';
+      parts.push(line);
+    }
     if (t.steps > 1) {
       let line = 'Time step ' + (t.index + 1) + ' of ' + t.steps + ' (time ' + t.time + ')';
       if (t.catching_up) line += ', catching up from the first step, then following the latest step.';
@@ -465,6 +471,9 @@
     const props = Object.entries(o.properties || {});
     if (props.length) line += ' [' + props.map(([k, v]) => k + ' ' + shortValue(v)).join(', ') + ']';
     if (o.visible === false) return line + ' hidden';
+    if (o.representation === 'Line') {
+      return line + ' drawn as lines of ' + ((o.y || []).join(', ') || 'its columns') + ' against ' + (o.x || 'the row index');
+    }
     line += ' shown as ' + o.representation;
     if (o.color_by) {
       line += ' coloured by ' + o.color_by;
@@ -486,6 +495,7 @@
       time_steps: t.steps || 0,
       latest_time: t.latest_time === undefined ? null : t.latest_time,
       newer_steps: t.newer_steps || 0,
+      rows: t.chart ? (t.rows || 0) : null,
       follow_latest: t.follow_latest !== false,
       catching_up: !!t.catching_up,
       growing: !!state.growing,

@@ -264,6 +264,8 @@ class SourceGrowth:
     cmd_create_filter: Callable[..., dict[str, Any]]
     cmd_set_representation: Callable[..., dict[str, Any]]
     face: Callable[[Any], None]
+    charting: Callable[[], bool]
+    table_rows: Callable[[], int]
 
     @staticmethod
     def _update_dataset(
@@ -483,6 +485,8 @@ class SourceGrowth:
         self.activate()
         self._note_steps()
         before = len(self.timesteps())
+        # A table grows by rows, not steps.
+        rows_before = self.table_rows() if self.charting() else None
         changed = False
         for item in scene["objects"]:
             if self.scene is not scene:
@@ -539,7 +543,10 @@ class SourceGrowth:
         self.activate()
         self.reframed = self.follow_frame()
         self.commit("growth")
-        return {"new_steps": after - before, **self.time_summary()}
+        grown: dict[str, Any] = {"new_steps": after - before}
+        if rows_before is not None and self.charting():
+            grown["new_rows"] = self.table_rows() - rows_before
+        return {**grown, **self.time_summary()}
 
     def behind(self) -> bool:
         """Whether another view re-read a source this view shares, so this view

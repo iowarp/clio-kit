@@ -19,6 +19,7 @@ from typing import Any, TypeVar
 from . import colors, manifest
 from .camera import sane_camera
 from .changes import describe
+from .chart import is_table
 from .data import DataError
 from .datafs import LocalDisk
 from .errors import CommandError
@@ -75,6 +76,9 @@ class SceneOpening:
     cmd_create_filter: Callable[..., dict[str, Any]]
     cmd_set_representation: Callable[..., dict[str, Any]]
     face: Callable[[Any], None]
+    charting: Callable[[], bool]
+    use_view: Callable[[str], None]
+    choose_axes: Callable[..., None]
 
     # -- the command -----------------------------------------------------------
     def cmd_open_view(self, **args: Any) -> dict[str, Any]:
@@ -136,6 +140,8 @@ class SceneOpening:
         reader: str | None = None,
         reader_properties: dict[str, Any] | None = None,
         descriptor: dict[str, Any] | None = None,
+        x: str | None = None,
+        y: list[str] | None = None,
     ) -> Stages:
         if scene is None and path is None and self.session:
             return self._open_session()
@@ -148,6 +154,7 @@ class SceneOpening:
         scene_id = scene or manifest.scene_id_for(path or "")
         if self.scene is not None and self.scene["scene"] == scene_id and not new:
             self._update_dataset(self.scene, growing, descriptor)
+            self.choose_axes(x, y)
             return self.summary()
         saved = None if new else manifest.read(self.root, scene_id)
         if saved is not None and (reader or reader_properties):
@@ -169,6 +176,9 @@ class SceneOpening:
             self._update_dataset(saved, growing, descriptor)
             self.scene = saved
             yield from self._build_steps(saved)
+            if self.charting():
+                self.choose_axes(x, y)
+                return self.summary(restored=True)
             # A newer descriptor may name geometry the saved scene does not have.
             yield from self._geometry_steps(descriptor)
             return self.summary(restored=True)
@@ -196,6 +206,15 @@ class SceneOpening:
         self.scene["objects"].append(item)
         self.proxies["o1"] = proxy
         yield "reader"
+        # A table has no geometry to draw: it is shown as a line chart.
+        self.use_view("chart" if is_table(proxy) else "render")
+        if self.charting():
+            self._show(item, proxy, apply=False)
+            self.choose_axes(x, y)
+            self._apply_time(self.scene)
+            self.update_view_mode()
+            yield "shown"
+            return self.summary()
         self._show(item, proxy, apply=False)
         self._apply_time(self.scene)
         self.fit_view()
@@ -210,6 +229,7 @@ class SceneOpening:
 
     def _build_steps(self, scene: dict[str, Any]) -> Generator[str, None, None]:
         """Rebuild a saved scene, an object at a time."""
+        self.use_view(scene["view"].get("kind", "render"))
         made: dict[str, Any] = {}
         for item in list(scene["objects"]):
             if item.get("kind") == "script":
@@ -229,6 +249,9 @@ class SceneOpening:
             self._show(item, proxy, apply="display" in item)
             yield f"object {item['id']}"
         self._apply_time(scene)
+        if self.charting():
+            self.update_view_mode()
+            return
         colors.restore(self.simple, scene.get("colormaps"))
         if sane_camera(scene.get("camera")):
             self.apply_camera(scene["camera"])

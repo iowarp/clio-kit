@@ -266,6 +266,22 @@ changed for 90 seconds. A file a pattern matches is read once it has been still
 for `PARAVIEW_FILE_SETTLE` seconds (default 5), so a reader does not open a file
 part written.
 
+### A table that grows
+
+A table, such as a CSV a run appends a row to each step (a port voltage, an
+energy, a thermo column), is any source whose reader makes a `vtkTable`. It opens
+in a line chart (ParaView's XY chart view) rather than the 3D view: `open_view`'s
+`x` names the column along the horizontal axis (default: the first) and `y` the
+columns drawn as lines (default: the rest), with an error that lists the columns
+when one is not there. With `growing` and `follow: {signal: mtime}` the chart
+redraws as rows arrive. Following, its axis spans every row; parked
+(`set_timestep` with `latest: false`) it keeps its range and reports the newer
+rows. Rows are its growth measure: `watch_steps` reports the row count as
+progress and ends when rows stop coming or the source is not growing, and
+`capture` and the view's model context give the rows and the columns drawn.
+The chart is always drawn on the ParaView machine (remote mode); camera tools and
+colouring do not apply to it.
+
 Scene scripts run on ParaView 6, which drops the " (matplotlib)" qualifier from
 colour preset names: `ApplyPreset("Viridis (matplotlib)")` applies "Viridis", and
 `ColorBy(display, None)` on a display that colours by nothing does nothing.

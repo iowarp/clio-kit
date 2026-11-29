@@ -52,6 +52,7 @@ VIEW_STATE = [
         "description": "Whether the view follows the newest step.",
     },
     {"key": "newer_steps", "description": "Steps newer than the shown one."},
+    {"key": "rows", "description": "A table's rows, when its chart is shown."},
     {
         "key": "catching_up",
         "description": "Whether a source opened late is playing from its first step "
@@ -81,7 +82,9 @@ mcp: FastMCP = FastMCP(
         "look with capture, before making a claim. For a source still being written "
         "(a running simulation), pass growing in open_view's view descriptor; the view "
         "follows the newest step, and watch_steps reports each new step as it is "
-        "written. Each scene (a dataset, or one variable of it) has a view of its "
+        "written. A table (a CSV or log a run appends rows to, such as a value "
+        "over time) is shown as a line chart that redraws as rows arrive; open_view's "
+        "x and y choose its columns. Each scene (a dataset, or one variable of it) has a view of its "
         "own; the other tools act on the view opened last, and open_view(scene=id) "
         "switches back to an open one. Where ParaView runs is the connector's "
         "setting, not a tool. When a run has a body or surface made as real "
@@ -313,6 +316,8 @@ def open_arguments(
     growing: bool,
     new: bool,
     view: ViewDescriptor | None,
+    x: str | None = None,
+    y: list[str] | None = None,
 ) -> dict[str, Any]:
     """The node's open_view arguments, from the plain arguments and a view descriptor."""
     args: dict[str, Any] = {
@@ -321,6 +326,10 @@ def open_arguments(
         "growing": growing,
         "new": new,
     }
+    if x is not None:
+        args["x"] = x
+    if y is not None:
+        args["y"] = list(y)
     if view is None:
         return args
     if path is not None and path != view.path:
@@ -395,6 +404,21 @@ async def open_view(
             "ones already open; they stay open.",
         ),
     ] = None,
+    x: Annotated[
+        str | None,
+        Field(
+            description="For a table (a CSV a run appends rows to, say), which is "
+            "shown as a line chart: the column along the horizontal axis. Default: "
+            "its first column."
+        ),
+    ] = None,
+    y: Annotated[
+        list[str] | None,
+        Field(
+            description="For a table's chart: the columns drawn as lines. Default: "
+            "every column but x."
+        ),
+    ] = None,
 ) -> ToolResult:
     """Open a dataset or restore a saved scene, and show it in a live ParaView view.
 
@@ -438,7 +462,7 @@ async def open_view(
     summary, link = await run(
         ctx,
         "open_view",
-        open_arguments(path, scene, growing, new, view),
+        open_arguments(path, scene, growing, new, view, x, y),
         opening=True,
         key=key,
     )

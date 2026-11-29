@@ -71,6 +71,9 @@ class NodeApp(CommandRoutes, GrowthWork):
         self.growth_busy = False
         self._replay: asyncio.Future[None] | None = None
         self.view: Any = None
+        #: The engine view the widget shows, and the host's tone for a new one.
+        self._bound_view: Any = None
+        self._colors: tuple[Any, Any] | None = None
         self.link_note = ""
         #: The pvserver socket and its address, when there is one to watch.
         self.watched: int | None = None
@@ -169,6 +172,7 @@ class NodeApp(CommandRoutes, GrowthWork):
             )
 
         self.layout, self.view = build(self.server, make_view)
+        self._bound_view = self.engine.view
         ctrl.view_update = self.view.update
         # In remote mode the camera moves on the server; report it after a drag.
         interactor = self.engine.view.GetInteractor()
@@ -340,10 +344,13 @@ class NodeApp(CommandRoutes, GrowthWork):
             state.clio_path = path
             mode = scene["view"].get("mode", "local")
             state.viewMode = mode
+            self._bind_view()
             size = scene["view"].get("geometry_mb", 0)
             switched = mode == "remote" and not scene["view"].get("pinned")
             state.clio_mode_note = (
-                ""
+                "A table is drawn as a line chart on the ParaView machine"
+                if scene["view"].get("reason") == "chart"
+                else ""
                 if not switched
                 else "Switched: a volume is drawn on the ParaView machine"
                 if scene["view"].get("reason") == "volume"
@@ -358,7 +365,9 @@ class NodeApp(CommandRoutes, GrowthWork):
         state.clio_index = time_state.get("index", 0)
         state.clio_follow = time_state.get("follow_latest", True)
         state.clio_catching = time_state.get("catching_up", False)
-        state.clio_newer = time_state.get("newer_steps", 0)
+        state.clio_newer = time_state.get(
+            "newer_steps", time_state.get("newer_rows", 0)
+        )
         with LEDGER.phase("panel"):
             self.bench.refresh(reason)
         if reason not in ("selection", "camera"):
@@ -370,6 +379,21 @@ class NodeApp(CommandRoutes, GrowthWork):
         if moved and self.view is not None:
             self.view.push_camera()
         state.clio_bridge = self.bridge()
+
+    def _bind_view(self) -> None:
+        """Give the browser the view the engine draws in: a table's scene is drawn
+        in a chart view, any other in the render view."""
+        engine = self.engine
+        if self.view is None or self._bound_view is engine.view:
+            return
+        self._bound_view = engine.view
+        if self._colors is not None:
+            apply_to_view(engine.simple, engine.view, *self._colors)
+        try:
+            self.view.replace_view(engine.view)
+        except Exception as exc:  # noqa: BLE001 - the image below still goes out
+            # A chart has no geometry for the browser to draw.
+            print(f"the view's widget took its new view: {exc}", flush=True)
 
     def bridge(self) -> dict[str, Any] | None:
         """The key state the view reports to its host."""
@@ -394,6 +418,7 @@ class NodeApp(CommandRoutes, GrowthWork):
                     "colormap": display.get("colormap"),
                     "opacity": display.get("opacity", 1.0),
                     "scalar_bar": bool(display.get("scalar_bar")),
+                    **{k: display[k] for k in ("x", "y") if k in display},
                 }
             )
         selection = scene.get("selection")
@@ -427,6 +452,7 @@ class NodeApp(CommandRoutes, GrowthWork):
             return
         engine = self.engine
         background, foreground = clio_view_colors
+        self._colors = (background, foreground)
         sources = list(engine.proxies.values())
         applied = apply_to_view(
             engine.simple, engine.view, background, foreground, sources

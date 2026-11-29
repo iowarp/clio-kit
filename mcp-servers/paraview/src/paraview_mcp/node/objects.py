@@ -39,6 +39,8 @@ class SceneObjects:
     update_view_mode: Callable[[], str]
     object_summary: Callable[..., dict[str, Any]]
     summary: Callable[..., dict[str, Any]]
+    charting: Callable[[], bool]
+    set_axes: Callable[..., None]
 
     def cmd_create_filter(
         self,
@@ -149,6 +151,8 @@ class SceneObjects:
         rescale: bool | None = None,
         color_range: list[float] | None = None,
         solid_color: str | None = None,
+        x: str | None = None,
+        y: list[str] | None = None,
     ) -> dict[str, Any]:
         scene = self.require_scene()
         item = manifest.find_object(scene, object)
@@ -156,6 +160,23 @@ class SceneObjects:
             raise CommandError("unknown_object", f"No scene object {object!r}.")
         proxy = self.proxies[item["id"]]
         display = item.setdefault("display", {})
+        if self.charting():
+            drawing = (representation, color_by, colormap, opacity, component)
+            more = (scalar_bar, rescale, color_range, solid_color)
+            if any(v is not None for v in drawing + more):
+                raise CommandError(
+                    "chart_view",
+                    "A table is drawn as a line chart: its x and y columns and "
+                    "whether it is shown change, not colours or representations.",
+                )
+            if x is not None or y is not None:
+                self.set_axes(item, x, y)
+            if visible is not None:
+                display["visible"] = bool(visible)
+            self._show(item, proxy, apply=True)
+            return {"object": self.object_summary(item)}
+        if x is not None or y is not None:
+            self.set_axes(item, x, y)
         span = colors.checked_range(color_range, rescale)
         if color_by is not None:
             display["color_component"] = None

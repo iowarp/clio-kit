@@ -7,7 +7,7 @@ import math
 import os
 import tempfile
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +45,11 @@ class SceneReading:
 
     def _apply_time(self, scene: dict[str, Any]) -> None:
         raise NotImplementedError
+
+    # From the engine's chart part.
+    charting: Callable[[], bool]
+    chart_state: Callable[[], dict[str, Any]]
+    table_rows: Callable[[], int]
 
     def cmd_inspect_selection(
         self, position: list[float] | None = None
@@ -225,6 +230,8 @@ class SceneReading:
                 result["note"] = self.blank_why()
             except Exception as exc:  # noqa: BLE001 - the blank verdict stands
                 result["note"] = f"the cause was not found ({type(exc).__name__})"
+        if self.charting():
+            result["chart"] = True
         return result
 
     def blank_why(self) -> str:
@@ -233,6 +240,13 @@ class SceneReading:
         from paraview import servermanager
 
         scene = self.require_scene()
+        if self.charting():
+            if not self.table_rows():
+                return "the table has no rows yet"
+            return (
+                "the chart's lines draw nothing: check its x and y columns "
+                "(open_view's x and y) and whether they hold numbers"
+            )
         empty: list[str] = []
         clear: list[str] = []
         boxes: list[list[float]] = []
@@ -316,7 +330,9 @@ class SceneReading:
         started = time.perf_counter()
         png = self._render_png(Path(name), width, height)
         seconds = round(time.perf_counter() - started, 2)
+        chart = {"chart": self.chart_state()} if self.charting() else {}
         return {
+            **chart,
             "png_base64": base64.b64encode(png).decode("ascii"),
             "path": name,
             "camera": self.read_camera(),

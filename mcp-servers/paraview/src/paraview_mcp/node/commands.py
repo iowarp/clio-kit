@@ -26,6 +26,9 @@ SOURCE_STALL = 90.0
 #: Times a growing source's open is tried again, each after the source changed,
 #: before its error stands.
 OPEN_TRIES = 5
+#: Errors about the call's own arguments, which a source that goes on changing
+#: does not mend: they stand at once.
+ARGUMENT_ERRORS = frozenset({"bad_arguments", "unknown_column", "not_a_chart"})
 #: Seconds a finished call's answer is kept, so a front whose copy was lost on the
 #: way gets it again instead of running the call twice.
 KEEP_ANSWER = 600.0
@@ -331,7 +334,7 @@ class CommandRoutes:
                 if (
                     not growing
                     or self.lost
-                    or exc.code == "bad_arguments"
+                    or exc.code in ARGUMENT_ERRORS
                     or tries >= OPEN_TRIES
                     or self._source_seen is None
                 ):

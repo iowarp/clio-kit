@@ -154,9 +154,19 @@ def apply_to_view(
         view.UseColorPaletteForBackground = 0
     if "BackgroundColorMode" in names:
         view.BackgroundColorMode = "Single Color"
-    view.Background = back
+    painted = False
+    for name in ("Background", "BackgroundColor"):
+        if name in names:
+            setattr(view, name, back)
+            painted = True
     if "OrientationAxesLabelColor" in names:
         view.OrientationAxesLabelColor = fore
+    # A chart view's axes, their labels and titles, and its legend's text. A view
+    # whose background stays ParaView's own (a chart in 5.13 has no background
+    # property) keeps its own text colours, which are readable on that background.
+    for name in names if painted else ():
+        if name.endswith(("AxisColor", "LabelColor", "TitleColor", "FontColor")):
+            setattr(view, name, fore)
     for source in sources or []:
         rep = simple.GetDisplayProperties(source, view)
         if "AmbientColor" in rep.ListProperties():
