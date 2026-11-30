@@ -509,7 +509,9 @@ async def create_pipeline_tool(pipeline_id: str) -> dict:
     title="Load Pipeline",
     description="Load an existing Jarvis-CD pipeline environment.",
     annotations={
-        "readOnlyHint": True,
+        # Loading a pipeline imports each step's package and runs its
+        # constructor and hooks, so this is not a read-only call.
+        "readOnlyHint": False,
         "destructiveHint": False,
         "idempotentHint": True,
     },
@@ -525,7 +527,9 @@ async def load_pipeline_tool(pipeline_id: Optional[str] = None) -> dict:
     title="Export Pipeline",
     description="Export a structured snapshot of a Jarvis-CD pipeline.",
     annotations={
-        "readOnlyHint": True,
+        # Loading a pipeline imports each step's package and runs its
+        # constructor and hooks, so this is not a read-only call.
+        "readOnlyHint": False,
         "destructiveHint": False,
         "idempotentHint": True,
     },
@@ -541,7 +545,9 @@ async def export_pipeline_tool(pipeline_id: str, include_yaml: bool = True) -> d
     title="Get Package Config",
     description="Retrieve the configuration of a specific package in a pipeline.",
     annotations={
-        "readOnlyHint": True,
+        # Loading a pipeline imports each step's package and runs its
+        # constructor and hooks, so this is not a read-only call.
+        "readOnlyHint": False,
         "destructiveHint": False,
         "idempotentHint": True,
     },

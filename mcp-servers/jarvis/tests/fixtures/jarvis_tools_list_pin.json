@@ -299,7 +299,7 @@
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": null,
-        "readOnlyHint": true,
+        "readOnlyHint": false,
         "title": null
       },
       "description": "Export a structured snapshot of a Jarvis-CD pipeline.",
@@ -341,7 +341,7 @@
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": null,
-        "readOnlyHint": true,
+        "readOnlyHint": false,
         "title": null
       },
       "description": "Retrieve the configuration of a specific package in a pipeline.",
@@ -4898,7 +4898,7 @@
         "destructiveHint": false,
         "idempotentHint": true,
         "openWorldHint": null,
-        "readOnlyHint": true,
+        "readOnlyHint": false,
         "title": null
       },
       "description": "Load an existing Jarvis-CD pipeline environment.",
