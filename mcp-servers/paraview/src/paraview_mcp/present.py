@@ -186,7 +186,7 @@ def scene_text(summary: dict[str, Any], where: str) -> str:
         lines.append(
             f"The source is marked as still growing; new {grows} are picked up."
         )
-    for note in ("display_note", "geometry_note"):
+    for note in ("reader_note", "display_note", "geometry_note"):
         if dataset.get(note):
             lines.append(dataset[note])
     lines.append("Objects:")

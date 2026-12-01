@@ -16,7 +16,7 @@ from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any, TypeVar
 
-from . import colors, manifest
+from . import colors, manifest, messages
 from .camera import sane_camera
 from .changes import describe
 from .chart import is_table
@@ -200,7 +200,9 @@ class SceneOpening:
         }
         item.update({k: v for k, v in reading.items() if v and k != "format"})
         self.scene["next_id"] = 2
-        proxy = self._make(item)
+        said: list[str] = []
+        with messages.said(said):
+            proxy = self._make(item)
         item["label"] = os.path.basename(path.rstrip("/")) if path else "data"
         item["type"] = proxy.GetXMLName()
         self.scene["objects"].append(item)
@@ -209,14 +211,18 @@ class SceneOpening:
         # A table has no geometry to draw: it is shown as a line chart.
         self.use_view("chart" if is_table(proxy) else "render")
         if self.charting():
-            self._show(item, proxy, apply=False)
-            self.choose_axes(x, y)
-            self._apply_time(self.scene)
+            with messages.said(said):
+                self._show(item, proxy, apply=False)
+                self.choose_axes(x, y)
+                self._apply_time(self.scene)
+            self._reader_note(item, said)
             self.update_view_mode()
             yield "shown"
             return self.summary()
-        self._show(item, proxy, apply=False)
-        self._apply_time(self.scene)
+        with messages.said(said):
+            self._show(item, proxy, apply=False)
+            self._apply_time(self.scene)
+        self._reader_note(item, said)
         self.fit_view()
         yield "shown"
         yield from self._first_view_steps((descriptor or {}).get("display"))
@@ -393,3 +399,18 @@ class SceneOpening:
                     kept or "Geometry left out of the scene:"
                 ) + f" {item['label']}: {exc}"
             return None
+
+    def _reader_note(self, item: dict[str, Any], said: list[str]) -> None:
+        """Put what the reader wrote on its first read in the dataset's reader_note,
+        with the other readers for the file when ParaView chose this one."""
+        if not said or self.scene is None:
+            return
+        reader = str(item.get("type") or "The reader")
+        others = (
+            []
+            if item.get("reader") or not item.get("path")
+            else messages.other_readers(str(item["path"]), reader)
+        )
+        text = messages.note(said, reader, others)
+        if text:
+            self.scene.setdefault("dataset", {})["reader_note"] = text

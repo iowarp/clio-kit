@@ -224,7 +224,11 @@ file series) opens with `growing`. A view descriptor says the same in one object
 the path and reader, `follow` (how often to look and how many steps the run will
 write) and `display` (the first view: a slice or contour, coloured by an array over
 a fixed range with a colour map). A display part ParaView cannot show is left out
-and named in the dataset's note; the open stands.
+and named in the dataset's note; the open stands. What a reader writes to standard
+error on its first read (a ParaView machine's own reader, not a joined pvserver's)
+is in the reply too, since a reader that cannot read an array often says so only
+there and leaves it out. When ParaView chose that reader, the reply names the
+others that read the file, for the descriptor's `reader`.
 
 The server re-reads the reader's time list as the source grows. A view that
 follows the latest step moves to each new one; a view the person or agent moved
