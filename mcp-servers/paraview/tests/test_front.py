@@ -134,9 +134,12 @@ async def test_path_arguments_are_declared_where_paraview_runs() -> None:
         for name, tool in tools.items()
         if (tool.meta or {}).get("ai.iowarp.clio/paths")
     }
-    # The test process sets no address: ParaView runs on this machine.
+    # The test process sets no address: ParaView runs on this machine. open_view's path
+    # and its view descriptor's path are read by the pvserver a call joins; the exports
+    # are written by the node half.
+    joined = {"machine": "local", "remote_when_set": "pvserver", "access": "read"}
     assert declared == {
-        "open_view": {"path": {"machine": "local", "access": "read"}},
+        "open_view": {"path": joined, "view.path": joined},
         "export_artifact": {"path": {"machine": "local", "access": "write"}},
         "export_animation": {"path": {"machine": "local", "access": "write"}},
         "export_scene": {"path": {"machine": "local", "access": "write"}},
@@ -147,6 +150,16 @@ async def test_path_arguments_are_declared_where_paraview_runs() -> None:
         "ai.iowarp.clio/paths": {
             "path": {"machine": "remote", "host": "node08", "access": "read"}
         }
+    }
+    # A connector that joins a pvserver reads the data on that pvserver's machine.
+    forwarded = server_module.path_arguments(
+        Target(), pvserver="127.0.0.1:54748", remote_when_set="pvserver", path="read"
+    )
+    assert forwarded["ai.iowarp.clio/paths"]["path"] == {
+        "machine": "remote",
+        "host": "127.0.0.1:54748",
+        "remote_when_set": "pvserver",
+        "access": "read",
     }
 
 
@@ -308,6 +321,10 @@ def test_no_paraview_message_says_how_to_point_the_connector() -> None:
     assert error.code == "no_paraview"
     assert "Where ParaView runs" in error.message
     assert "Command to run first" in error.message
+    assert "no Kitware build pinned for this machine" in error.message
+    remote = no_paraview("on ares", remote=True)
+    assert "only to the machine it runs on" in remote.message
+    assert "clear `address`" in remote.message
 
 
 def test_local_attach_without_pvpython_fails_clearly(
@@ -318,6 +335,8 @@ def test_local_attach_without_pvpython_fails_clearly(
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
     monkeypatch.delenv("CLIO_KIT_CACHE_DIR", raising=False)
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    # A machine Kitware has no pinned build for, so nothing is fetched.
+    monkeypatch.setattr(attach.client, "machine", lambda: "linux-riscv64")
     attacher = attach.Attacher(Settings(target=Target()))
     with pytest.raises(ParaViewError) as caught:
         attacher.ensure()
@@ -331,25 +350,29 @@ def test_local_attach_without_pvpython_fails_clearly(
     assert oct(os.stat(folder).st_mode)[-3:] == "700"
 
 
-@pytest.mark.parametrize(
-    ("machine", "hinted"), [("windows-x86_64", True), ("linux-riscv64", False)]
-)
-def test_no_paraview_here_names_a_version_it_can_fetch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, machine: str, hinted: bool
+def test_no_paraview_here_fetches_the_pinned_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Nothing by hand: a machine with a pinned build learns the knob that fetches it.
+    # Nothing by hand: a machine with a pinned build fetches it, and keeps the choice.
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
-    monkeypatch.delenv("CLIO_KIT_CACHE_DIR", raising=False)
+    monkeypatch.setenv("CLIO_KIT_CACHE_DIR", str(tmp_path / "cache"))
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
-    monkeypatch.setattr(attach.client, "machine", lambda: machine)
+    monkeypatch.setattr(attach.client, "machine", lambda: "windows-x86_64")
+    waited: list[str] = []
+
+    def wait(version: str, watch: object, why: str) -> str:
+        waited.append(version)
+        raise ParaViewError("client_fetch_failed", "stand-in")
+
+    monkeypatch.setattr(attach.client, "wait", wait)
     attacher = attach.Attacher(Settings(target=Target()))
     with pytest.raises(ParaViewError) as caught:
         attacher.ensure()
-    assert caught.value.code == "no_paraview"
-    assert (
-        "set `version` ('ParaView version') to 5.13.1" in caught.value.message
-    ) is hinted
+    assert caught.value.code == "client_fetch_failed"
+    assert waited == ["5.13.1"]
+    assert attacher.settings.version == "5.13.1"
+    assert attach.client.chosen() == "5.13.1"
 
 
 def test_local_folder_follows_the_host_cache(
@@ -370,6 +393,7 @@ async def test_scene_tool_without_paraview_returns_the_message(
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
     monkeypatch.delenv("PARAVIEW_ADDRESS", raising=False)
     monkeypatch.setattr(server, "_attachers", {})
+    monkeypatch.setattr("paraview_mcp.client.machine", lambda: "linux-riscv64")
     async with Client(mcp) as client:
         result = await client.call_tool(
             "open_view", {"path": "/data/x.vti"}, raise_on_error=False

@@ -17,6 +17,7 @@ from . import colors, compat, data, manifest, ranges
 from .animation import SceneAnimation
 from .camera import CameraCommands
 from .changes import ChangeLog
+from .chart import SceneChart
 from .data import DataError
 from .errors import CommandError
 from .frames import FrameClock, volume_grids
@@ -66,8 +67,10 @@ class Engine(
     SceneAnimation,
     SourceGrowth,
     SceneOpening,
+    SceneChart,
 ):
-    """Holds the render view, the live scene and the proxies that show it."""
+    """Holds the render view (or, for a table, the chart view), the live scene and
+    the proxies that show it."""
 
     def __init__(
         self,
@@ -117,6 +120,10 @@ class Engine(
         #: Whether this is the node half's only scene; colour maps are process-wide.
         self.alone: Callable[[], bool] = lambda: True
         self.frames = FrameClock(self.view)
+        # A table's scene is drawn in a chart view, made when one first opens.
+        self._render_view, self._render_frames = self.view, self.frames
+        self._chart_view: Any = None
+        self._chart_frames: Any = None
         self.scene: dict[str, Any] | None = None
         self.proxies: dict[str, Any] = {}
         self._growth: dict[str, Any] = {}
@@ -223,6 +230,8 @@ class Engine(
         self._clear()
         if before is not None:
             self._build(before)
+        else:
+            self.use_view("render")
         for listener in list(self.listeners):
             listener("rollback")
 
@@ -280,6 +289,9 @@ class Engine(
         return proxy
 
     def _show(self, item: dict[str, Any], proxy: Any, apply: bool) -> None:
+        if self.charting():
+            self.show_chart(item, proxy, apply)
+            return
         simple = self.simple
         display = item.setdefault("display", {})
         rep = simple.Show(proxy, self.view)
@@ -362,6 +374,9 @@ class Engine(
         return sorted(found)
 
     def _apply_time(self, scene: dict[str, Any]) -> None:
+        if self.charting():
+            self.chart_time(scene)
+            return
         steps = self.timesteps()
         time_state = scene["time"]
         if not steps:
@@ -378,6 +393,8 @@ class Engine(
 
     def time_summary(self) -> dict[str, Any]:
         scene = self.scene
+        if scene is not None and self.charting():
+            return self.chart_summary()
         steps = self.timesteps()
         if scene is None or not steps:
             return {"steps": len(steps)}
@@ -419,6 +436,12 @@ class Engine(
         if scene is None:
             return "local"
         view_state = scene["view"]
+        if self.charting():
+            # ParaView draws a chart; the browser only draws geometry.
+            view_state.update(mode="remote", reason="chart", geometry_mb=0.0)
+            view_state["threshold_mb"] = self.threshold_mb
+            view_state["volume_grids"] = []
+            return "remote"
         size = self.geometry_mb()
         view_state["geometry_mb"] = round(size, 3)
         view_state["threshold_mb"] = self.threshold_mb
@@ -447,6 +470,8 @@ class Engine(
     def set_view_mode(self, mode: str) -> None:
         """The person's own choice of rendering mode; it sticks."""
         scene = self.require_scene()
+        if self.charting():
+            mode = "remote"
         scene["view"].update(mode=mode, pinned=True)
         self._deliver_for(mode)
         self.commit("view_mode")
@@ -462,7 +487,7 @@ class Engine(
         under the threshold every new step's geometry crossed the link for each view
         that shows it, to draw a picture here, and on a slow link that held the node
         for seconds a step. Drawn there, only the picture crosses."""
-        if not self.data_on_server or self._remote_threshold is None:
+        if not self.data_on_server or self._remote_threshold is None or self.charting():
             return
         growing = bool(((self.scene or {}).get("dataset") or {}).get("growing"))
         wanted = 1e12 if mode == "local" else 0.0 if growing else self._remote_threshold
@@ -479,6 +504,8 @@ class Engine(
         """World position under pixel (x, y) of a ``width`` x ``height`` view."""
         from vtkmodules.vtkRenderingCore import vtkCellPicker
 
+        if self.charting():
+            return None
         self.view.ViewSize = [max(1, int(width)), max(1, int(height))]
         # A scene the pvserver draws has no geometry here: a pick brings it over
         # for this one look, then the pvserver draws again.
@@ -526,6 +553,7 @@ class Engine(
     def _open_empty(self, new: bool) -> dict[str, Any]:
         """A scene with no dataset, for sources a scene script makes."""
         self._clear()
+        self.use_view("render")
         saved = None if new else manifest.read(self.root, EMPTY_SCENE)
         if saved is not None:
             self.scene = saved
@@ -540,6 +568,7 @@ class Engine(
     def _open_session(self) -> dict[str, Any]:
         scene_id = "session-" + str(self.session).replace(":", "-")
         self._clear()
+        self.use_view("render")
         saved = manifest.read(self.root, scene_id)
         if saved is not None:
             self.scene = saved
@@ -570,6 +599,16 @@ class Engine(
         latest: bool | None = None,
     ) -> dict[str, Any]:
         scene = self.require_scene()
+        if self.charting():
+            if index is not None or time is not None:
+                raise CommandError(
+                    "chart_rows",
+                    "A table has rows, not time steps: give latest=true to follow "
+                    "the newest rows, or latest=false to keep the chart where it is.",
+                )
+            self.chart_follow(latest)
+            self._apply_time(scene)
+            return {"time": self.time_summary()}
         steps = self.timesteps()
         if not steps:
             raise CommandError("no_time", "This scene's data has no time steps.")

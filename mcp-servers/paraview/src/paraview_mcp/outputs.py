@@ -127,12 +127,17 @@ async def capture(
     """A PNG rendered by ParaView at the camera the view last reported. The text
     says when the frame is blank, so look before describing it."""
     result, _ = await run(ctx, "capture", {"width": width, "height": height})
+    chart = result.get("chart")
     return [
         _text(
             present.blank_warning(result.get("drawn"))
             + f"ParaView render, {width}x{height}, saved on the ParaView machine at "
             f"{result['path']}. "
-            + present.camera_text(result["camera"])
+            + (
+                present.chart_text(chart)
+                if chart
+                else present.camera_text(result["camera"])
+            )
             + present.capture_note(result.get("seconds"), result.get("view") or {})
             + present.drawn_text(result.get("drawn"), result.get("shown"))
         ),

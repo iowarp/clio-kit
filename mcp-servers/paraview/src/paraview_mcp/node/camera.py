@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -147,6 +148,8 @@ class CameraCommands:
     _framed: tuple[str, list[float]] | None
     #: Whether the last followed step fitted the camera again.
     reframed: bool
+    #: Whether the scene is a table's chart, which has no camera.
+    charting: Callable[[], bool]
 
     # Provided by the engine.
     def require_scene(self) -> dict[str, Any]:
@@ -166,6 +169,8 @@ class CameraCommands:
         from paraview import servermanager
 
         boxes: list[list[float]] = []
+        if self.charting():
+            return None
         for item in (self.scene or {}).get("objects") or []:
             proxy = self.proxies.get(item["id"])
             if proxy is None:
@@ -190,6 +195,8 @@ class CameraCommands:
         """Fit the camera to the shown data, keeping the way it looks. Only real
         boxes count; a fit that still leaves a camera that cannot draw goes back
         to ``before`` (the camera before the fit) or the home camera."""
+        if self.charting():
+            return
         if before is None:
             before = self.read_camera()
         bounds = self.shown_bounds()
@@ -220,7 +227,7 @@ class CameraCommands:
         """If the camera cannot draw (garbage coordinates, at its own focal point),
         put back ``fallback`` when that can draw, or fit the real data, or the home
         camera. Returns whether it had to."""
-        if sane_camera(self.read_camera()):
+        if self.charting() or sane_camera(self.read_camera()):
             return False
         if fallback is not None and sane_camera(fallback):
             self.apply_camera(fallback)
@@ -237,6 +244,7 @@ class CameraCommands:
         scene = self.scene
         return (
             scene is not None
+            and not self.charting()
             and bool((scene.get("dataset") or {}).get("growing"))
             and bool(scene["time"].get("follow_latest", True))
             and not self.camera_held()
@@ -271,6 +279,11 @@ class CameraCommands:
         return True
 
     def read_camera(self) -> dict[str, Any]:
+        if self.charting():
+            # A chart has no camera; a render scene's saved one stays as it was.
+            kept: Any = (self.scene or {}).get("camera")
+            chosen: dict[str, Any] = kept if sane_camera(kept) else HOME_CAMERA
+            return dict(chosen)
         camera = self.view.GetActiveCamera()
         return {
             "position": list(camera.GetPosition()),
@@ -282,6 +295,8 @@ class CameraCommands:
         }
 
     def apply_camera(self, camera: dict[str, Any]) -> None:
+        if self.charting():
+            return
         self.view.CameraPosition = list(camera["position"])
         self.view.CameraFocalPoint = list(camera["focal_point"])
         self.view.CameraViewUp = list(camera["view_up"])
@@ -337,6 +352,7 @@ class CameraCommands:
         parallel_projection: bool | None = None,
     ) -> dict[str, Any]:
         self.require_scene()
+        self._no_chart_camera()
         if direction is not None:
             self._look(direction)
         if parallel_projection is not None:
@@ -417,8 +433,17 @@ class CameraCommands:
         )
         self.fit_view(before)
 
+    def _no_chart_camera(self) -> None:
+        if self.charting():
+            raise CommandError(
+                "chart_view",
+                "A table is drawn as a line chart, which has no camera. Its axes "
+                "follow the rows; set_timestep with latest=false keeps them still.",
+            )
+
     def cmd_fit_camera(self, object: str | None = None) -> dict[str, Any]:
         scene = self.require_scene()
+        self._no_chart_camera()
         if object is None:
             self.fit_view()
             self.hold_camera(False)

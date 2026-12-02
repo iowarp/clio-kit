@@ -36,7 +36,11 @@ async def set_timestep(
         float | None, Field(description="Time value; the nearest step.")
     ] = None,
     latest: Annotated[
-        bool | None, Field(description="True to follow the latest step as it grows.")
+        bool | None,
+        Field(
+            description="True to follow the latest step as it grows; for a table's "
+            "chart, true follows the newest rows and false keeps the chart where it is."
+        ),
     ] = None,
 ) -> str:
     """Show another time step, or follow the latest one."""
@@ -93,7 +97,8 @@ async def watch_steps(
     no new step and nothing changing on disk), when the source is not growing, or
     when the person cancels,
     and returns every step it saw. The view follows the newest step unless the
-    person parked it."""
+    person parked it. For a table shown as a line chart, progress counts its rows,
+    and it ends when rows stop coming or the source is not growing."""
 
     async def fetch(index: int) -> dict[str, Any]:
         stop = threading.Event()

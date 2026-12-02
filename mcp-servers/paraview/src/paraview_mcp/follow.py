@@ -32,7 +32,14 @@ STALL_FACTOR = 3.0
 
 
 def view_note(time_state: dict[str, Any]) -> str:
-    """Where the view is, against the newest step."""
+    """Where the view is, against the newest step (or, for a table's chart, row)."""
+    if time_state.get("chart"):
+        if time_state.get("follow_latest", True):
+            return "the chart follows them"
+        return (
+            f"the chart stays parked, {time_state.get('newer_rows', 0)} newer row(s) "
+            "exist"
+        )
     steps = int(time_state.get("steps") or 0)
     if steps == 0:
         return "the data has no time steps yet"
@@ -65,6 +72,10 @@ def step_message(
     )
 
 
+def rows_message(rows: int, new: int, time_state: dict[str, Any]) -> str:
+    return f"{rows} rows, {new} new; {view_note(time_state)}."
+
+
 def start_message(result: dict[str, Any]) -> str:
     time_state = result.get("time") or {}
     steps = int(time_state.get("steps") or 0)
@@ -73,6 +84,12 @@ def start_message(result: dict[str, Any]) -> str:
         if result.get("growing")
         else "not marked as growing, so no new step is expected"
     )
+    if time_state.get("chart"):
+        return (
+            f"Watching scene {result.get('scene')}: a table of "
+            f"{int(time_state.get('rows') or 0)} rows so far, the source is "
+            f"{growing}; {view_note(time_state)}."
+        )
     return (
         f"Watching scene {result.get('scene')}: {steps}"
         f"{_of(expected_steps(result))} step(s) so far, the source is {growing}; "
@@ -110,11 +127,16 @@ async def watch(
     poll = float(
         poll_seconds or (result.get("follow") or {}).get("poll_seconds") or POLL_SECONDS
     )
-    await report(following, expected, start_message(result))
+    # A table's chart grows by rows: each increase is reported as progress.
+    chart = bool((result.get("time") or {}).get("chart"))
+    rows = int((result.get("time") or {}).get("rows") or 0)
+    new_rows = 0
+    await report(rows if chart else following, expected, start_message(result))
     reported: list[dict[str, Any]] = []
     count = 0
     last_new = started
     longest = 0.0
+    grown = False
     while True:
         fresh = [s for s in result.get("steps") or [] if s["index"] >= following]
         for step in fresh:
@@ -123,10 +145,18 @@ async def watch(
             reported.append(step)
             message = step_message(step, result.get("time") or {}, expected)
             await report(following, expected, message)
+        time_state = result.get("time") or {}
+        now_rows = int(time_state.get("rows") or 0)
+        more_rows = chart and now_rows > rows
+        if more_rows:
+            new_rows += now_rows - rows
+            rows = now_rows
+            await report(rows, None, rows_message(rows, new_rows, time_state))
         now = clock()
-        if fresh:
-            if count > len(fresh):
+        if fresh or more_rows:
+            if grown:
                 longest = max(longest, now - last_new)
+            grown = True
             last_new = now
         written = max(following, int((result.get("time") or {}).get("steps") or 0))
         quiet = now - last_new
@@ -156,6 +186,7 @@ async def watch(
             "expected_steps": expected,
             "stall_seconds": round(stall, 1),
             "seconds": round(now - started, 1),
+            **({"rows": rows, "new_rows": new_rows} if chart else {}),
         }
 
 
@@ -173,13 +204,16 @@ def watch_text(outcome: dict[str, Any]) -> str:
     why = {
         "not_growing": "the source is not marked as growing",
         "complete": f"all {outcome.get('expected_steps')} expected steps are written",
-        "stalled": "no new step came and nothing changed on disk for "
+        "stalled": f"no new {'row' if 'rows' in outcome else 'step'} came and "
+        "nothing changed on disk for "
         f"{outcome.get('stall_seconds', 0):g} s",
         "max_seconds": "the time limit the person set was reached",
     }[outcome["ended"]]
     count = outcome["new_steps"]
     head = f"Watched scene {outcome['scene']} for {outcome['seconds']:g} s: "
-    if count:
+    if "rows" in outcome:
+        head += f"{outcome['new_rows']} new row(s), {outcome['rows']} in all"
+    elif count:
         first, last = outcome["steps"][0], outcome["steps"][-1]
         head += (
             f"{count} new step(s), step {first['index'] + 1} (time {_num(first['time'])}) "

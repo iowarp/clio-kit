@@ -98,6 +98,11 @@ def describe(
         return f"script:{step.get('id')}", text
     if name == "set_timestep":
         state = result.get("time") or {}
+        if state.get("chart"):
+            follows = state.get("follow_latest", True)
+            return "time", (
+                "the chart following the newest rows" if follows else "the chart parked"
+            )
         steps = state.get("steps") or 0
         text = f"time step {int(state.get('index', 0)) + 1} of {steps}"
         if state.get("time") is not None:

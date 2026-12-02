@@ -39,6 +39,23 @@ def _array_info(arrays: Any, association: str) -> list[dict[str, Any]]:
     return out
 
 
+def _row_info(rows: Any) -> list[dict[str, Any]]:
+    """A table's columns, as its data information lists them."""
+    out: list[dict[str, Any]] = []
+    for i in range(rows.GetNumberOfArrays()):
+        array = rows.GetArrayInformation(i)
+        low, high = array.GetComponentRange(0)
+        out.append(
+            {
+                "name": str(array.GetName()),
+                "association": "ROWS",
+                "components": int(array.GetNumberOfComponents()),
+                "range": [float(low), float(high)],
+            }
+        )
+    return out
+
+
 def describe(proxy: Any) -> dict[str, Any]:
     """Summarise one pipeline object's current output."""
     info = proxy.GetDataInformation()
@@ -46,10 +63,14 @@ def describe(proxy: Any) -> dict[str, Any]:
     arrays = _array_info(proxy.PointData, "POINTS") + _array_info(
         proxy.CellData, "CELLS"
     )
+    table = str(info.GetDataSetTypeAsString()) == "vtkTable"
+    if table:
+        arrays += _row_info(info.GetRowDataInformation())
     return {
         "data_type": info.GetDataSetTypeAsString(),
         "points": int(info.GetNumberOfPoints()),
         "cells": int(info.GetNumberOfCells()),
+        **({"rows": int(info.GetNumberOfRows())} if table else {}),
         "bounds": [float(b) for b in bounds] if bounds[0] <= bounds[1] else None,
         "memory_kb": int(info.GetMemorySize()),
         "arrays": arrays,

@@ -52,6 +52,7 @@ VIEW_STATE = [
         "description": "Whether the view follows the newest step.",
     },
     {"key": "newer_steps", "description": "Steps newer than the shown one."},
+    {"key": "rows", "description": "A table's rows, when its chart is shown."},
     {
         "key": "catching_up",
         "description": "Whether a source opened late is playing from its first step "
@@ -75,13 +76,16 @@ mcp: FastMCP = FastMCP(
     instructions=(
         "Open, look at and measure 3D scientific data in ParaView, on this machine "
         "or on another one over SSH, and show it to the person in a live view. "
-        "open_view opens a dataset (paths are on the machine where ParaView runs) "
+        "open_view opens a dataset (paths are on the machine where ParaView runs, "
+        "or, with open_view's pvserver, on the machine that pvserver runs on) "
         "and returns a scene id; keep it in later open_view calls to reopen the "
         "same scene. Read numbers with measure_field and inspect_selection, and "
         "look with capture, before making a claim. For a source still being written "
         "(a running simulation), pass growing in open_view's view descriptor; the view "
         "follows the newest step, and watch_steps reports each new step as it is "
-        "written. Each scene (a dataset, or one variable of it) has a view of its "
+        "written. A table (a CSV or log a run appends rows to, such as a value "
+        "over time) is shown as a line chart that redraws as rows arrive; open_view's "
+        "x and y choose its columns. Each scene (a dataset, or one variable of it) has a view of its "
         "own; the other tools act on the view opened last, and open_view(scene=id) "
         "switches back to an open one. Where ParaView runs is the connector's "
         "setting, not a tool. When a run has a body or surface made as real "
@@ -104,9 +108,7 @@ _attachers: dict[str, Attacher] = {}
 _current = ""
 #: Which attacher each opened scene lives on.
 _scene_keys: dict[str, str] = {}
-PVSERVER_ADDRESS = r"^(connector|[A-Za-z0-9.\-\[\]]+:\d{1,5})$"
-#: The pvserver value that opens a view where the connector points.
-CONNECTOR = "connector"
+PVSERVER_ADDRESS = r"^[A-Za-z0-9.\-\[\]]+:\d{1,5}$"
 
 
 def _key(pvserver: str | None) -> str:
@@ -265,22 +267,49 @@ async def run(
             chosen.progress = None
 
 
-def path_arguments(target: Target, **access: str) -> dict[str, Any]:
+def path_arguments(
+    target: Target,
+    *,
+    pvserver: str | None = None,
+    remote_when_set: str | None = None,
+    **access: str,
+) -> dict[str, Any]:
     """Declare which arguments are paths, for the tool definition's ``_meta``.
 
-    Paths are on the machine where ParaView runs: CLIO's own machine, or the SSH host.
-    CLIO restarts the server when the connector's address changes, so the declaration
-    listed with the tools always names the current one.
+    A path is on the machine that reads or writes it: CLIO's own machine or the SSH
+    host where the node half runs, or, for a path the joined ``pvserver`` reads, the
+    machine that pvserver runs on. ``remote_when_set`` names the argument that, when
+    a call sets it, puts the path on the remote machine it reaches instead (CLIO's
+    ``remote_when_set``). CLIO restarts the server when the connector's values change,
+    so the declaration listed with the tools always names the current ones.
     """
-    if target.remote:
-        where: dict[str, str] = {"machine": "remote", "host": target.address or ""}
+    where: dict[str, str]
+    if pvserver:
+        where = {"machine": "remote", "host": pvserver}
+    elif target.remote:
+        where = {"machine": "remote", "host": target.address or ""}
     else:
         where = {"machine": "local"}
+    if remote_when_set:
+        where["remote_when_set"] = remote_when_set
     return {PATHS_META: {arg: {**where, "access": use} for arg, use in access.items()}}
 
 
 def _paths(**access: str) -> dict[str, Any]:
+    """Paths the node half reads or writes itself: where the connector points."""
     return path_arguments(from_environment().target, **access)
+
+
+def _data_paths(**access: str) -> dict[str, Any]:
+    """Paths the data is read from: the connector's pvserver's machine when it names
+    one, and the machine a call's own ``pvserver`` reaches when the call sets it."""
+    settings = from_environment()
+    return path_arguments(
+        settings.target,
+        pvserver=settings.pvserver,
+        remote_when_set="pvserver",
+        **access,
+    )
 
 
 def _where() -> str:
@@ -294,15 +323,6 @@ def _where_for(key: str) -> str:
     return settings.target.describe()
 
 
-def _pvserver_ended(key: str) -> bool:
-    """Whether the pvserver an attacher drew on has ended for good."""
-    found = _attachers.get(key)
-    if found is None or not key:
-        return False
-    state = found.status()
-    return state.get("state") == "lost" and state.get("code") == "pvserver_lost"
-
-
 def _text(text: str) -> TextContent:
     return TextContent(type="text", text=text)
 
@@ -313,6 +333,8 @@ def open_arguments(
     growing: bool,
     new: bool,
     view: ViewDescriptor | None,
+    x: str | None = None,
+    y: list[str] | None = None,
 ) -> dict[str, Any]:
     """The node's open_view arguments, from the plain arguments and a view descriptor."""
     args: dict[str, Any] = {
@@ -321,6 +343,10 @@ def open_arguments(
         "growing": growing,
         "new": new,
     }
+    if x is not None:
+        args["x"] = x
+    if y is not None:
+        args["y"] = list(y)
     if view is None:
         return args
     if path is not None and path != view.path:
@@ -347,7 +373,10 @@ def open_arguments(
         **_hints(read_only=False, destructive=True, idempotent=True),
         "openWorldHint": True,
     },
-    meta={**_paths(path="read"), STATE_META: VIEW_STATE},
+    meta={
+        **_data_paths(**{"path": "read", "view.path": "read"}),
+        STATE_META: VIEW_STATE,
+    },
     tags={"paraview", "scene", "view"},
 )
 async def open_view(
@@ -355,8 +384,9 @@ async def open_view(
     path: Annotated[
         str | None,
         Field(
-            description="Dataset path on the machine where ParaView runs. A glob "
-            "such as /data/run/step_*.vti opens a file series."
+            description="Dataset path on the machine where ParaView runs, or, with "
+            "pvserver, on the machine that pvserver runs on. A glob such as "
+            "/data/run/step_*.vti opens a file series."
         ),
     ] = None,
     scene: Annotated[
@@ -388,11 +418,26 @@ async def open_view(
         Field(
             pattern=PVSERVER_ADDRESS,
             description="host:port of a running pvserver to draw this view on, as a "
-            "run reported it, or 'connector' for where the connector points (this "
-            "machine when it names no pvserver), e.g. for a file copied here. "
-            "Default: the pvserver of the view opened last, or the connector once "
-            "that pvserver has ended. A view on another pvserver opens beside the "
-            "ones already open; they stay open.",
+            "run reported it; the path is then read on that pvserver's machine. "
+            "Pass it on each open_view call that joins a pvserver, a scene's "
+            "reopen included: a call without it opens where the connector points. "
+            "A view on another pvserver opens beside the ones already open; they "
+            "stay open.",
+        ),
+    ] = None,
+    x: Annotated[
+        str | None,
+        Field(
+            description="For a table (a CSV a run appends rows to, say), which is "
+            "shown as a line chart: the column along the horizontal axis. Default: "
+            "its first column."
+        ),
+    ] = None,
+    y: Annotated[
+        list[str] | None,
+        Field(
+            description="For a table's chart: the columns drawn as lines. Default: "
+            "every column but x."
         ),
     ] = None,
 ) -> ToolResult:
@@ -417,43 +462,37 @@ async def open_view(
     view's step or state, call scene_state(scene=id), never open_view.
     """
     global _current
-    if pvserver == CONNECTOR:
-        key = ""
-    elif pvserver:
-        key = _key(pvserver)
-    else:
-        key = _scene_keys.get(scene or "", _current)
-    moved = ""
-    if not pvserver and key and (scene or "") not in _scene_keys:
-        # A new scene with no pvserver named follows the current view's pvserver,
-        # unless that pvserver has ended: then it opens where the connector says.
-        ended = await asyncio.to_thread(_pvserver_ended, key)
-        if ended:
-            moved = (
-                f"The pvserver at {key} has ended, so this view opens where the "
-                f"connector points instead: {_where_for('')}.\n"
-            )
-            key = ""
+    # Where the path is read follows from this call's own arguments, as the tool's
+    # declared paths say: its pvserver, else where the connector points.
+    key = _key(pvserver)
+    held = _scene_keys.get(scene or "")
+    if held is not None and held != key:
+        where = f"pvserver={held}" if held else "no pvserver"
+        raise ToolError(
+            f"Scene {scene} is open {_where_for(held)}; call open_view with {where} "
+            "to show it again, since a call opens where its own pvserver says. "
+            "[scene_elsewhere]"
+        )
     chosen = attacher(key)
     summary, link = await run(
         ctx,
         "open_view",
-        open_arguments(path, scene, growing, new, view),
+        open_arguments(path, scene, growing, new, view, x, y),
         opening=True,
         key=key,
     )
     _current = key
     _scene_keys[summary["scene"]] = key
     chosen.scene = summary["scene"]
-    text = (
-        moved
-        + present.scene_text(summary, _where())
-        + present.drawn_text(summary.get("drawn"), summary.get("shown"))
+    text = present.scene_text(summary, _where()) + present.drawn_text(
+        summary.get("drawn"), summary.get("shown")
     )
     if summary.get("already_open"):
+        axes = present.chart_axes(summary) if (x or y) else None
+        shown = f"shown again, now as a {axes}," if axes else "shown again"
         text = (
             f"Scene {summary['scene']} is already open in its view; that view is "
-            "shown again and no new view was opened. Use scene_state(scene=...) to "
+            f"{shown} and no new view was opened. Use scene_state(scene=...) to "
             "read a view without opening it.\n" + text
         )
     views = present.views_lines(summary.get("views") or [])
@@ -612,7 +651,7 @@ def explore_dataset(path: str) -> list[Message]:
     return [
         Message(
             f"Open {path} in ParaView with open_view (the path is on the machine where "
-            "ParaView runs) and call scene_state to see its fields, time steps and "
+            "ParaView runs, or on a joined pvserver's machine) and call scene_state to see its fields, time steps and "
             "bounds. For the main fields, read exact numbers with measure_field before "
             "describing them, colour the scene by the most informative one with "
             "run_scene_script, and capture the view to check what it shows. Report the "
@@ -623,18 +662,25 @@ def explore_dataset(path: str) -> list[Message]:
 
 
 def _warm_client() -> None:
-    """Start fetching the ParaView a joined server needs, when this machine lacks it,
-    so the first attach waits less."""
+    """Start fetching the ParaView this machine lacks (the version a joined server
+    needs, or with none named the one the attach will choose), so the first attach
+    waits less."""
     import shutil
 
     from . import client, native
     from .errors import ParaViewError
 
     settings = from_environment()
-    want = settings.version
-    if not want or settings.target.remote or client.installed(want):
+    if settings.target.remote:
         return
     found = shutil.which("pvpython")
+    want = settings.version
+    if not want:
+        want = None if found or settings.pvserver else client.choose()
+        if not want:
+            return
+    if client.installed(want):
+        return
     if found and native.version_of(found) == want:
         return
     try:

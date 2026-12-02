@@ -13,6 +13,7 @@ each one creates, in creation order, with the objects it recorded; the recorded 
 from __future__ import annotations
 
 import traceback
+from collections.abc import Callable
 from typing import Any
 
 from . import manifest, ranges
@@ -31,6 +32,8 @@ class SceneScripts:
     root: Any
     scene: dict[str, Any] | None
     proxies: dict[str, Any]
+    #: Whether the scene is a table's chart (from the engine's chart part).
+    charting: Callable[[], bool]
 
     # Provided by the engine.
     def require_scene(self) -> dict[str, Any]:
@@ -134,6 +137,14 @@ class SceneScripts:
         rep = servermanager.GetRepresentation(proxy, self.view)
         if rep is None:
             return {"visible": False}
+        if self.charting():
+            uses_index = bool(rep.UseIndexForXAxis)
+            return {
+                "visible": bool(rep.Visibility),
+                "representation": "Line",
+                "x": None if uses_index else str(rep.XArrayName),
+                "y": [str(v) for v in rep.SeriesVisibility],
+            }
         named = [str(v) for v in rep.ColorArrayName]
         color_by = named if len(named) == 2 and named[1] else None
         display: dict[str, Any] = {
@@ -186,7 +197,7 @@ class SceneScripts:
                 )
                 if now.get("color_by"):
                     display["solid_color"] = None
-            for key in ("visible", "representation", "opacity", "scalar_bar"):
+            for key in ("visible", "representation", "opacity", "scalar_bar", "x", "y"):
                 if key in now and now[key] != was.get(key):
                     display[key] = now[key]
             if (

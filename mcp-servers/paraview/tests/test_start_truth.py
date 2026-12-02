@@ -226,12 +226,18 @@ async def test_open_view_on_another_pvserver_opens_beside_the_first(
             "open_view", {"pvserver": "h; rm -rf ~:1"}, raise_on_error=False
         )
         await client.call_tool("open_view", {"scene": "cube-1"})
+        # A call opens where its own pvserver says: an open scene on another one
+        # is not followed there silently.
+        elsewhere = await client.call_tool(
+            "open_view", {"scene": "tgv-2"}, raise_on_error=False
+        )
     assert one.meta["ai.iowarp.clio/reopen"] == {"arguments": {"scene": "cube-1"}}
     assert two.meta["ai.iowarp.clio/reopen"] == {
         "arguments": {"scene": "tgv-2", "pvserver": "127.0.0.1:9"}
     }
     assert "nothing shows yet" in two.content[0].text
     assert bad.is_error
+    assert elsewhere.is_error and "pvserver=127.0.0.1:9" in elsewhere.content[0].text
     # The first view's scene goes back to its own attacher.
     assert len(first.link.client.calls) == 2
     assert first.opened == [True, True] and second.opened == [True]

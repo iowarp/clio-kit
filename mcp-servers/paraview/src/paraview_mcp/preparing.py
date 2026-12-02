@@ -64,7 +64,13 @@ class NodePreparing:
             )
             if (known or native.version_of(found, self._watch())) == want:
                 return found
-        return client.ensure(want)
+        why = (
+            f"This machine has no ParaView {want}, which the pvserver it joins runs, so"
+            if self.settings.pvserver
+            else f"This machine has no ParaView {want}, the version the connector "
+            "names, so"
+        )
+        return client.wait(want, self._watch(), why)
 
     def _interrogate(self, transport: Transport, pvpython: str) -> dict[str, Any]:
         pv = shlex.quote(pvpython)

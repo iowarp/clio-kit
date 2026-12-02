@@ -30,6 +30,8 @@ def object_line(item: dict[str, Any]) -> str:
         detail.append(f"made by script {item['by']}")
     if not display.get("visible", True):
         detail.append("hidden")
+    elif display.get("representation") == "Line":
+        detail.append(chart_line(display))
     else:
         detail.append(str(display.get("representation", "?")))
         color = display.get("color_by")
@@ -57,7 +59,9 @@ def object_line(item: dict[str, Any]) -> str:
             detail.append("solid colour " + _hex(display["solid_color"]))
         if display.get("opacity", 1.0) < 1.0:
             detail.append(f"opacity {_num(float(display['opacity']))}")
-    if data:
+    if "rows" in data:
+        detail.append(f"a table of {data['rows']} rows")
+    elif data:
         detail.append(f"{data.get('points', 0)} points, {data.get('cells', 0)} cells")
     parts.append(f"({', '.join(detail)})")
     arrays = data.get("arrays") or []
@@ -74,7 +78,30 @@ def object_line(item: dict[str, Any]) -> str:
     return " ".join(parts)
 
 
+def chart_line(display: dict[str, Any]) -> str:
+    x = display.get("x") or "the row index"
+    y = ", ".join(display.get("y") or []) or "no columns"
+    return f"line chart of {y} against {x}"
+
+
+def chart_axes(summary: dict[str, Any]) -> str | None:
+    """The scene's chart line, if it is drawn as a chart."""
+    for item in summary.get("objects") or []:
+        display = item.get("display") or {}
+        if display.get("representation") == "Line":
+            return chart_line(display)
+    return None
+
+
 def time_line(time_state: dict[str, Any]) -> str:
+    if time_state.get("chart"):
+        rows = int(time_state.get("rows") or 0)
+        if time_state.get("follow_latest", True):
+            return f"Rows: {rows}, the chart following the newest row."
+        return (
+            f"Rows: {rows}, the chart parked on x {_range(time_state.get('x_range'))}; "
+            f"{time_state.get('newer_rows', 0)} newer row(s)."
+        )
     steps = int(time_state.get("steps") or 0)
     if steps <= 1:
         return "Time: one step." if steps == 1 else "Time: the data has no time steps."
@@ -103,6 +130,8 @@ def view_line(view: dict[str, Any]) -> str:
         else "drawn by ParaView and sent as images (remote rendering)"
     )
     extra = ""
+    if view.get("reason") == "chart":
+        return f"View: a line chart, drawn by ParaView and sent as images{frame_note(view)}."
     if size is not None and threshold is not None:
         extra = f"; geometry {size:.2f} MB, remote render threshold {threshold:g} MB"
     if mode == "remote" and view.get("reason") == "volume" and not view.get("pinned"):
@@ -153,8 +182,11 @@ def scene_text(summary: dict[str, Any], where: str) -> str:
             "add sources with run_scene_script."
         )
     if dataset.get("growing"):
-        lines.append("The source is marked as still growing; new steps are picked up.")
-    for note in ("display_note", "geometry_note"):
+        grows = "rows" if (summary.get("time") or {}).get("chart") else "steps"
+        lines.append(
+            f"The source is marked as still growing; new {grows} are picked up."
+        )
+    for note in ("reader_note", "display_note", "geometry_note"):
         if dataset.get(note):
             lines.append(dataset[note])
     lines.append("Objects:")
@@ -297,6 +329,16 @@ def camera_text(camera: dict[str, Any]) -> str:
     )
 
 
+def chart_text(chart: dict[str, Any]) -> str:
+    """What a capture of a table's chart shows."""
+    return (
+        "Chart: "
+        + chart_line({"x": chart.get("x"), "y": chart.get("y")})
+        + ". "
+        + time_line(chart)
+    )
+
+
 def capture_note(seconds: float | None, view: dict[str, Any]) -> str:
     """How long a capture took to draw, when slow; and why, as for the view."""
 
@@ -311,6 +353,11 @@ def blank_warning(drawn: dict[str, Any] | None) -> str:
     if not drawn or drawn.get("blank") is not True:
         return ""
     why = drawn.get("note") or "the pipeline draws no pixel in it"
+    if drawn.get("chart"):
+        return (
+            f"This chart is blank: {why}. Do not describe a picture; check the "
+            "table's columns and rows (scene_state).\n"
+        )
     return (
         f"This frame is blank: {why}. Do not describe a picture; check the camera "
         "(fit_camera), what is visible (scene_state) and whether ParaView is still "

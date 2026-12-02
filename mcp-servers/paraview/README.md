@@ -38,7 +38,7 @@ these from the values the person (or the agent) gives:
 | `PARAVIEW_VIA` | A jump host, used when `~/.ssh/config` gives the host no `ProxyJump` |
 | `PARAVIEW_PREPARE` | A shell line run first, for example `module load paraview`, so that `pvpython` is on the PATH |
 | `PARAVIEW_PVSERVER` | A running `pvserver` to join, as `host:port` from where the node half runs, for example a relay's local port for a `pvserver` in a cluster job. Empty: join one on port 11111 of that machine if it listens |
-| `PARAVIEW_VERSION` | The ParaView version the node half must run, for example `5.13.1` to match that `pvserver`. Empty: any `pvpython` found |
+| `PARAVIEW_VERSION` | The ParaView version the node half must run, for example `5.13.1` to match that `pvserver`. Empty: any `pvpython` found, else the newest build clio-kit fetches for this machine |
 
 `ssh ares; ssh ares-compute-08` is the address `ares-compute-08` via `ares`.
 The front runs the system `ssh` with `BatchMode=yes` and your own keys, agent
@@ -180,15 +180,24 @@ When `PARAVIEW_ADDRESS` is empty and the `pvpython` on the PATH is not the
 official binaries for that version into clio-kit's cache
 (`$CLIO_KIT_CACHE_DIR/paraview-client/`, else `<user cache>/clio-kit/paraview-client/`),
 checks the archive's SHA-256 against the one pinned in `client.py`, and uses
-its `pvpython`. The fetch starts in the background when the server starts; an
-attach before it finishes says so and asks to try again shortly. A connector
+its `pvpython`. With no `PARAVIEW_VERSION` and no `pvpython` on the PATH, it
+takes the newest build pinned for this machine and keeps that choice in
+`paraview-client/chosen`, so later attaches use the same ParaView. To join a
+`pvserver`, the version must be set, since the front can't learn it before
+joining: without it the attach fails with `paraview_version_needed`. The fetch
+starts in the background when the server starts, and an attach waits for it,
+reporting its progress, for as long as it goes on; a cancel ends the wait, not
+the fetch. `no_paraview` remains only when nothing can be fetched: on another
+machine, or on one with no pinned build. A connector
 change restarts the front, so a fetch survives it: the bytes kept in
 `<version>.part` are resumed with an HTTP range, and while one front fetches,
 holding a lock file it keeps fresh, any other front follows its progress
 instead of starting again. Set `PARAVIEW_VERSION` as soon as the server's
 version is known, before its job runs, so the client is here when the job
-serves. Pinned builds:
-5.13.1 for Windows x86-64. On Windows the node half runs natively, without
+serves. Pinned builds, all 5.13.1: Windows x86-64 (zip), Linux x86-64
+(tar.gz) and macOS arm64 and x86-64 (dmg, mounted with the system's `hdiutil`
+and its app copied out). Kitware publishes no 5.13.1 for Linux arm64. On Windows
+the node half runs natively, without
 `ssh` or a shell; delete the cache folder to remove the fetched client.
 
 ## Tools
@@ -213,8 +222,11 @@ Building a scene is free; managing its view is tooled
 
 Each tool is one command, applied whole: it commits or it rolls back. A failing
 scene script leaves nothing behind. Paths are paths on the machine where
-ParaView runs. There is no connect tool: where ParaView runs is the connector's
-setting.
+ParaView runs, or, when `open_view` joins a pvserver, on the machine that
+pvserver runs on. There is no connect tool: where ParaView runs is the connector's
+setting. Which pvserver an `open_view` reads from follows from that call alone:
+pass `pvserver` on each call that joins one; a call without it opens where the
+connector points.
 
 ## A source that grows
 
@@ -224,7 +236,11 @@ file series) opens with `growing`. A view descriptor says the same in one object
 the path and reader, `follow` (how often to look and how many steps the run will
 write) and `display` (the first view: a slice or contour, coloured by an array over
 a fixed range with a colour map). A display part ParaView cannot show is left out
-and named in the dataset's note; the open stands.
+and named in the dataset's note; the open stands. What a reader writes to standard
+error on its first read (a ParaView machine's own reader, not a joined pvserver's)
+is in the reply too, since a reader that cannot read an array often says so only
+there and leaves it out. When ParaView chose that reader, the reply names the
+others that read the file, for the descriptor's `reader`.
 
 The server re-reads the reader's time list as the source grows. A view that
 follows the latest step moves to each new one; a view the person or agent moved
@@ -265,6 +281,22 @@ the folder keeps changing, and says why it cannot be read once nothing has
 changed for 90 seconds. A file a pattern matches is read once it has been still
 for `PARAVIEW_FILE_SETTLE` seconds (default 5), so a reader does not open a file
 part written.
+
+### A table that grows
+
+A table, such as a CSV a run appends a row to each step (a port voltage, an
+energy, a thermo column), is any source whose reader makes a `vtkTable`. It opens
+in a line chart (ParaView's XY chart view) rather than the 3D view: `open_view`'s
+`x` names the column along the horizontal axis (default: the first) and `y` the
+columns drawn as lines (default: the rest), with an error that lists the columns
+when one is not there. With `growing` and `follow: {signal: mtime}` the chart
+redraws as rows arrive. Following, its axis spans every row; parked
+(`set_timestep` with `latest: false`) it keeps its range and reports the newer
+rows. Rows are its growth measure: `watch_steps` reports the row count as
+progress and ends when rows stop coming or the source is not growing, and
+`capture` and the view's model context give the rows and the columns drawn.
+The chart is always drawn on the ParaView machine (remote mode); camera tools and
+colouring do not apply to it.
 
 Scene scripts run on ParaView 6, which drops the " (matplotlib)" qualifier from
 colour preset names: `ApplyPreset("Viridis (matplotlib)")` applies "Viridis", and
@@ -346,6 +378,17 @@ It also declares what a host should replay to reopen the view:
 `"ai.iowarp.clio/reopen": {"arguments": {"scene": <scene id>}}`. A reopened view
 restores the scene with its filters, representation and time step, even when
 the first call started a fresh scene with `new: true`.
+
+Each tool that takes a path declares where it lives in the tool definition's
+`_meta` (`"ai.iowarp.clio/paths"`), so a host can tell a file on its own machine
+from one elsewhere. An entry's `machine` is `local` or `remote` (with `host`), and
+`access` is `read` or `write`. A dotted key such as `view.path` names a key
+nested in an argument:
+
+| Tool | Argument | Declared on |
+| --- | --- | --- |
+| `open_view` | `path` and the view descriptor's `view.path` (read) | where the connector points: this machine, the SSH host, or the connector's own pvserver; with `"remote_when_set": "pvserver"`, so a call that sets `pvserver` reads it on the machine that pvserver runs on |
+| `export_artifact`, `export_animation`, `export_scene` | `path` (write) | where the connector points (the node half writes them, also for a view on a joined pvserver) |
 
 ## Development
 

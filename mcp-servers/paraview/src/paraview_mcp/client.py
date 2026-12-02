@@ -1,11 +1,13 @@
-"""A ParaView of a given version for this machine, fetched when none is installed.
+"""A ParaView for this machine, fetched when none is installed.
 
-To join a pvserver, the ParaView here must be the server's version. When the
-connector names a version and this machine has no ParaView of that version,
-the front fetches Kitware's official build once, checks its SHA-256 against the
-pinned value, and keeps it in clio-kit's cache folder: ``CLIO_KIT_CACHE_DIR``
-when the host sets one, else clio-kit's user cache. It is
-``<cache>/paraview-client/<version>/``.
+When this machine has no pvpython, or not the version the connector names (to
+join a pvserver, the ParaView here must be the server's version), the front
+fetches Kitware's official build once, checks its SHA-256 against the pinned
+value, and keeps it in clio-kit's cache folder: ``CLIO_KIT_CACHE_DIR`` when the
+host sets one, else clio-kit's user cache. It is
+``<cache>/paraview-client/<version>/``. With no version named, it takes the
+newest build pinned for this machine and keeps that choice in
+``<cache>/paraview-client/chosen``, so later attaches use the same one.
 """
 
 from __future__ import annotations
@@ -14,14 +16,21 @@ import hashlib
 import os
 import platform
 import shutil
+import subprocess
+import tarfile
 import threading
 import time
 import urllib.request
 import zipfile
+from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .errors import ParaViewError
+
+if TYPE_CHECKING:
+    from .transport import Watch
 
 
 @dataclass(frozen=True)
@@ -30,15 +39,40 @@ class Build:
     sha256: str
     size: int
 
+    @property
+    def kind(self) -> str:
+        """How the archive unpacks: ``zip``, ``tgz`` or ``dmg``."""
+        if self.url.endswith(".tar.gz"):
+            return "tgz"
+        return self.url.rsplit(".", 1)[-1]
+
 
 #: Kitware's builds, by version and machine. Kitware publishes no checksums, so
-#: each is pinned from a download checked against the server it joined.
+#: each is pinned from its download. Kitware has no 5.13.1 for linux-aarch64.
 BUILDS: dict[tuple[str, str], Build] = {
     ("5.13.1", "windows-x86_64"): Build(
         "https://www.paraview.org/files/v5.13/"
         "ParaView-5.13.1-Windows-Python3.10-msvc2017-AMD64.zip",
         "047720086bde6db7a63a236ed7bd19c6f41dc1ba5b557bfd24e256018350d890",
         1139829394,
+    ),
+    ("5.13.1", "linux-x86_64"): Build(
+        "https://www.paraview.org/files/v5.13/"
+        "ParaView-5.13.1-MPI-Linux-Python3.10-x86_64.tar.gz",
+        "bb6edf410b8e5e464fa526d0ed6583cbb8ec5720ef68f3db6f86b8796362de20",
+        701314752,
+    ),
+    ("5.13.1", "darwin-aarch64"): Build(
+        "https://www.paraview.org/files/v5.13/"
+        "ParaView-5.13.1-MPI-OSX11.0-Python3.10-arm64.dmg",
+        "228438f7feb582a0b0baf519a037b291ca2bb2eb503a99458e3c5ac42713bf1a",
+        427922150,
+    ),
+    ("5.13.1", "darwin-x86_64"): Build(
+        "https://www.paraview.org/files/v5.13/"
+        "ParaView-5.13.1-MPI-OSX10.15-Python3.10-x86_64.dmg",
+        "9912623a5fc1b7607f1fac88cb280017ee87587e42c4f32050005cebca4f8218",
+        476997341,
     ),
 }
 
@@ -69,7 +103,11 @@ def cache_root() -> Path:
 
 def _pvpython_in(folder: Path) -> Path | None:
     name = "pvpython.exe" if os.name == "nt" else "pvpython"
-    found = sorted(folder.glob(f"*/bin/{name}")) or sorted(folder.glob(f"bin/{name}"))
+    found = (
+        sorted(folder.glob(f"*/bin/{name}"))
+        or sorted(folder.glob(f"bin/{name}"))
+        or sorted(folder.glob(f"*.app/Contents/bin/{name}"))
+    )
     return found[0] if found else None
 
 
@@ -222,8 +260,89 @@ class Fetch:
         finally:
             self.phase = "done"
 
+    # -- unpacking ---------------------------------------------------------------
+    def _unpack(self, archive: Path, building: Path) -> None:
+        kind = self.build.kind
+        if kind == "zip":
+            with zipfile.ZipFile(archive) as unpacked:
+                for member in unpacked.infolist():
+                    unpacked.extract(member, building)
+                    self._heartbeat()
+        elif kind == "tgz":
+            self._unpack_tgz(archive, building)
+        elif kind == "dmg":
+            self._unpack_dmg(archive, building)
+        else:
+            raise ParaViewError(
+                "client_fetch_failed", f"clio-kit cannot unpack {self.build.url}."
+            )
+
+    def _unpack_tgz(self, archive: Path, building: Path) -> None:
+        with tarfile.open(archive, "r:gz") as tar:
+
+            def members() -> Iterator[tarfile.TarInfo]:
+                for member in tar:
+                    self._heartbeat()
+                    yield member
+
+            # The data filter keeps links and modes inside the folder, where Python
+            # has it; Kitware's archive passes it whole.
+            if hasattr(tarfile, "data_filter"):
+                tar.extractall(building, members=members(), filter="data")
+            else:
+                tar.extractall(building, members=members())
+
+    def _unpack_dmg(self, archive: Path, building: Path) -> None:
+        """Mount the disk image with macOS's own hdiutil and copy its app out."""
+        mount = building.with_name(f"{self.version}.mount")
+        hdiutil = "/usr/bin/hdiutil"
+
+        def detach() -> None:
+            for extra in ([], ["-force"]):
+                if not os.path.ismount(mount):
+                    return
+                subprocess.run(
+                    [hdiutil, "detach", *extra, str(mount)],
+                    capture_output=True,
+                    check=False,
+                )
+
+        detach()  # a mount left by a front that stopped while copying
+        mount.mkdir(parents=True, exist_ok=True)
+        attach = [hdiutil, "attach", "-nobrowse", "-readonly", "-noverify"]
+        try:
+            subprocess.run(
+                [*attach, "-noautoopen", "-mountpoint", str(mount), str(archive)],
+                input=b"Y\n",  # accepts a licence prompt, should an image carry one
+                capture_output=True,
+                check=True,
+            )
+            apps = sorted(mount.glob("*.app"))
+            if not apps:
+                raise ParaViewError(
+                    "client_fetch_failed",
+                    f"The ParaView {self.version} disk image from {self.build.url} "
+                    "holds no app.",
+                )
+            building.mkdir(parents=True, exist_ok=True)
+
+            def copy(source: str, target: str) -> object:
+                self._heartbeat()
+                return shutil.copy2(source, target)
+
+            for app in apps:
+                shutil.copytree(
+                    app, building / app.name, symlinks=True, copy_function=copy
+                )
+        finally:
+            detach()
+            try:
+                mount.rmdir()
+            except OSError:
+                pass
+
     def _fetch(self, root: Path) -> None:
-        archive = root / f"{self.version}.zip"
+        archive = root / f"{self.version}.{self.build.kind}"
         building = root / f"{self.version}.extracting"
         if installed(self.version):
             self.pvpython = installed(self.version)
@@ -235,10 +354,7 @@ class Fetch:
             self._download(archive)
             self.phase = "unpacking"
             shutil.rmtree(building, ignore_errors=True)
-            with zipfile.ZipFile(archive) as unpacked:
-                for member in unpacked.infolist():
-                    unpacked.extract(member, building)
-                    self._heartbeat()
+            self._unpack(archive, building)
             folder = root / self.version
             shutil.rmtree(folder, ignore_errors=True)
             building.rename(folder)
@@ -252,12 +368,19 @@ class Fetch:
                 )
         except ParaViewError as exc:
             self.error = exc
-        except zipfile.BadZipFile as exc:
+        except (zipfile.BadZipFile, tarfile.TarError) as exc:
             archive.unlink(missing_ok=True)
             self.error = ParaViewError(
                 "client_fetch_failed",
                 f"The ParaView {self.version} archive from {self.build.url} would not "
                 f"unpack: {exc}",
+            )
+        except subprocess.CalledProcessError as exc:
+            said = (exc.stderr or b"").decode("utf-8", "replace").strip()
+            self.error = ParaViewError(
+                "client_fetch_failed",
+                f"macOS's hdiutil would not mount the ParaView {self.version} disk "
+                f"image {archive}: {said[-300:] or exc}",
             )
         except OSError as exc:
             # The bytes so far stay in the .part file, and the next attempt resumes.
@@ -312,29 +435,86 @@ def start(version: str) -> Fetch | None:
         return fetch
 
 
-def ensure(version: str) -> str:
-    """pvpython of ``version`` for this machine. The first call starts fetching it
-    and raises ``client_fetching``; once it is here, its pvpython is returned."""
-    found = installed(version)
-    if found:
-        return found
-    with _lock:
-        fetch = _fetches.get(version)
-        if fetch is not None and fetch.phase == "done":
-            del _fetches[version]
-            if fetch.error is not None:
-                raise fetch.error
-            if fetch.pvpython:
-                return fetch.pvpython
-    fetch = start(version)
-    if fetch is None:
+def wait(version: str, watch: Watch, why: str) -> str:
+    """pvpython of ``version`` for this machine, fetched first when it is not here.
+
+    The fetch is waited for as long as it goes on, and each few seconds
+    ``watch.progress`` hears how far it has got, after ``why`` (why it is fetched).
+    A cancel ends the wait, not the fetch: the next attach finds it further on or
+    done. A fetch that stops getting bytes fails on its own read timeout.
+    """
+    began = time.monotonic()
+    told = 0.0
+    while True:
         found = installed(version)
         if found:
             return found
-        raise ParaViewError("client_fetch_failed", f"ParaView {version} is not here.")
-    raise ParaViewError(
-        "client_fetching",
-        f"This machine has no ParaView {version}, which the ParaView server it joins "
-        f"runs, so clio-kit is fetching Kitware's build into {cache_root()}: "
-        f"{fetch.describe()}. Try again in a minute.",
-    )
+        with _lock:
+            fetch = _fetches.get(version)
+            if fetch is not None and fetch.phase == "done":
+                del _fetches[version]
+                if fetch.error is not None:
+                    raise fetch.error
+                if fetch.pvpython:
+                    return fetch.pvpython
+                fetch = None
+        if fetch is None:
+            fetch = start(version)
+            if fetch is None:
+                continue
+        now = time.monotonic()
+        if watch.cancelled():
+            raise ParaViewError(
+                "cancelled",
+                f"Waiting for ParaView {version} was cancelled after "
+                f"{now - began:.0f} s. Its fetch goes on, and the next open_view "
+                "picks it up where it is.",
+            )
+        if watch.progress is not None and (not told or now - told >= 5.0):
+            told = now
+            watch.progress(
+                f"{why} clio-kit is fetching Kitware's ParaView {version} into "
+                f"{cache_root()}: {fetch.describe()}"
+            )
+        time.sleep(1.0)
+
+
+def _order(version: str) -> tuple[int, ...]:
+    return tuple(int(p) if p.isdigit() else 0 for p in version.split("."))
+
+
+def fetchable() -> list[str]:
+    """The versions clio-kit can fetch for this machine, newest first."""
+    here = machine()
+    return sorted({v for v, m in BUILDS if m == here}, key=_order, reverse=True)
+
+
+def _chosen_file() -> Path:
+    return cache_root() / "chosen"
+
+
+def chosen() -> str | None:
+    """The version an earlier attach chose for this machine when none was set, while
+    it can still be had: later attaches keep it rather than change ParaView."""
+    try:
+        version = _chosen_file().read_text("utf-8").strip()
+    except OSError:
+        return None
+    if version and (installed(version) or (version, machine()) in BUILDS):
+        return version
+    return None
+
+
+def choose() -> str | None:
+    """The version to fetch for this machine when none is set: the one chosen
+    before, else the newest clio-kit can fetch; None when it can fetch none."""
+    return chosen() or next(iter(fetchable()), None)
+
+
+def remember(version: str) -> None:
+    """Keep ``version`` as this machine's chosen ParaView."""
+    try:
+        cache_root().mkdir(parents=True, exist_ok=True)
+        _chosen_file().write_text(version, "utf-8")
+    except OSError:
+        pass  # the next attach chooses again, the same way
