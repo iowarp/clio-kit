@@ -213,8 +213,11 @@ Building a scene is free; managing its view is tooled
 
 Each tool is one command, applied whole: it commits or it rolls back. A failing
 scene script leaves nothing behind. Paths are paths on the machine where
-ParaView runs. There is no connect tool: where ParaView runs is the connector's
-setting.
+ParaView runs, or, when `open_view` joins a pvserver, on the machine that
+pvserver runs on. There is no connect tool: where ParaView runs is the connector's
+setting. Which pvserver an `open_view` reads from follows from that call alone:
+pass `pvserver` on each call that joins one; a call without it opens where the
+connector points.
 
 ## A source that grows
 
@@ -366,6 +369,19 @@ It also declares what a host should replay to reopen the view:
 `"ai.iowarp.clio/reopen": {"arguments": {"scene": <scene id>}}`. A reopened view
 restores the scene with its filters, representation and time step, even when
 the first call started a fresh scene with `new: true`.
+
+Each tool that takes a path declares where it lives in the tool definition's
+`_meta` (`"ai.iowarp.clio/paths"`), so a host can tell a file on its own machine
+from one elsewhere. An entry's `machine` is `local` or `remote` (with `host`), and
+`access` is `read` or `write`:
+
+| Tool | Argument | Declared on |
+| --- | --- | --- |
+| `open_view` | `path` (read) | where the connector points: this machine, the SSH host, or the connector's own pvserver; with `"remote_when_set": "pvserver"`, so a call that sets `pvserver` reads it on the machine that pvserver runs on |
+| `export_artifact`, `export_animation`, `export_scene` | `path` (write) | where the connector points (the node half writes them, also for a view on a joined pvserver) |
+
+A view descriptor's `view.path` is read like `path`, but it is nested in `view`
+and not declared.
 
 ## Development
 

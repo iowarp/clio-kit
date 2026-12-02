@@ -134,9 +134,11 @@ async def test_path_arguments_are_declared_where_paraview_runs() -> None:
         for name, tool in tools.items()
         if (tool.meta or {}).get("ai.iowarp.clio/paths")
     }
-    # The test process sets no address: ParaView runs on this machine.
+    # The test process sets no address: ParaView runs on this machine. open_view's path
+    # is read by the pvserver a call joins; the exports are written by the node half.
+    joined = {"machine": "local", "remote_when_set": "pvserver", "access": "read"}
     assert declared == {
-        "open_view": {"path": {"machine": "local", "access": "read"}},
+        "open_view": {"path": joined},
         "export_artifact": {"path": {"machine": "local", "access": "write"}},
         "export_animation": {"path": {"machine": "local", "access": "write"}},
         "export_scene": {"path": {"machine": "local", "access": "write"}},
@@ -147,6 +149,16 @@ async def test_path_arguments_are_declared_where_paraview_runs() -> None:
         "ai.iowarp.clio/paths": {
             "path": {"machine": "remote", "host": "node08", "access": "read"}
         }
+    }
+    # A connector that joins a pvserver reads the data on that pvserver's machine.
+    forwarded = server_module.path_arguments(
+        Target(), pvserver="127.0.0.1:54748", remote_when_set="pvserver", path="read"
+    )
+    assert forwarded["ai.iowarp.clio/paths"]["path"] == {
+        "machine": "remote",
+        "host": "127.0.0.1:54748",
+        "remote_when_set": "pvserver",
+        "access": "read",
     }
 
 
