@@ -17,6 +17,7 @@ import json
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import replace
 from typing import Any
 
 from . import client, config, native
@@ -503,6 +504,31 @@ class Attacher(NodePreparing):
             transport.close()
             raise
 
+    def _fetch_here(self) -> str:
+        """pvpython for this machine when it has none and no version is named:
+        Kitware's newest build pinned for it (or the one chosen before), fetched
+        now and kept as the connector's version. "" when none is pinned for it."""
+        settings = self.settings
+        fetchable = client.fetchable()
+        if settings.pvserver and fetchable:
+            raise ParaViewError(
+                "paraview_version_needed",
+                f"This machine has no ParaView to join the pvserver at "
+                f"{settings.pvserver}, and the connector does not say which version "
+                "that pvserver runs: a ParaView joins only a server of its own "
+                "version. Set `version` ('ParaView version') to the pvserver's "
+                f"ParaView version; clio-kit then fetches it here when it is "
+                f"{' or '.join(fetchable)}.",
+            )
+        version = client.choose()
+        if version is None or settings.pvserver:
+            return ""
+        client.remember(version)
+        self.settings = replace(settings, version=version)
+        return client.wait(
+            version, self._watch(), "This machine has no ParaView on its PATH, so"
+        )
+
     def _attach_over(
         self, transport: Transport, started: float, opening: bool = True
     ) -> Link:
@@ -531,18 +557,14 @@ class Attacher(NodePreparing):
         env = json.loads(marks["ENV"]) if marks.get("ENV") else None
         if not transport.remote and settings.version:
             pvpython = self._local_pvpython(pvpython, env)
+        elif not transport.remote and not pvpython:
+            pvpython = self._fetch_here()
+            settings = self.settings
         if not pvpython:
             detail = ""
             if settings.target.prepare and probe_err:
                 detail = f"The prepare line said: {probe_err[-300:]}"
-            fetchable = sorted(v for v, m in client.BUILDS if m == client.machine())
-            if not transport.remote and not settings.version and fetchable:
-                detail += (
-                    f"{' ' if detail else ''}To fetch Kitware's ParaView to this "
-                    f"machine instead, set `version` ('ParaView version') to "
-                    f"{' or '.join(fetchable)}; it must match any pvserver it joins."
-                )
-            raise no_paraview(transport.where, detail)
+            raise no_paraview(transport.where, detail, remote=transport.remote)
         if env is None or env.get("pvpython") != pvpython:
             env = self._interrogate(transport, pvpython)
         if settings.version and env.get("paraview") != settings.version:

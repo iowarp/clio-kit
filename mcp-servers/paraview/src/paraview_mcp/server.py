@@ -662,18 +662,25 @@ def explore_dataset(path: str) -> list[Message]:
 
 
 def _warm_client() -> None:
-    """Start fetching the ParaView a joined server needs, when this machine lacks it,
-    so the first attach waits less."""
+    """Start fetching the ParaView this machine lacks (the version a joined server
+    needs, or with none named the one the attach will choose), so the first attach
+    waits less."""
     import shutil
 
     from . import client, native
     from .errors import ParaViewError
 
     settings = from_environment()
-    want = settings.version
-    if not want or settings.target.remote or client.installed(want):
+    if settings.target.remote:
         return
     found = shutil.which("pvpython")
+    want = settings.version
+    if not want:
+        want = None if found or settings.pvserver else client.choose()
+        if not want:
+            return
+    if client.installed(want):
+        return
     if found and native.version_of(found) == want:
         return
     try:

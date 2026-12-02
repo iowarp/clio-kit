@@ -1,11 +1,13 @@
-"""A ParaView of a given version for this machine, fetched when none is installed.
+"""A ParaView for this machine, fetched when none is installed.
 
-To join a pvserver, the ParaView here must be the server's version. When the
-connector names a version and this machine has no ParaView of that version,
-the front fetches Kitware's official build once, checks its SHA-256 against the
-pinned value, and keeps it in clio-kit's cache folder: ``CLIO_KIT_CACHE_DIR``
-when the host sets one, else clio-kit's user cache. It is
-``<cache>/paraview-client/<version>/``.
+When this machine has no pvpython, or not the version the connector names (to
+join a pvserver, the ParaView here must be the server's version), the front
+fetches Kitware's official build once, checks its SHA-256 against the pinned
+value, and keeps it in clio-kit's cache folder: ``CLIO_KIT_CACHE_DIR`` when the
+host sets one, else clio-kit's user cache. It is
+``<cache>/paraview-client/<version>/``. With no version named, it takes the
+newest build pinned for this machine and keeps that choice in
+``<cache>/paraview-client/chosen``, so later attaches use the same one.
 """
 
 from __future__ import annotations
@@ -20,8 +22,12 @@ import urllib.request
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from .errors import ParaViewError
+
+if TYPE_CHECKING:
+    from .transport import Watch
 
 
 @dataclass(frozen=True)
@@ -312,29 +318,86 @@ def start(version: str) -> Fetch | None:
         return fetch
 
 
-def ensure(version: str) -> str:
-    """pvpython of ``version`` for this machine. The first call starts fetching it
-    and raises ``client_fetching``; once it is here, its pvpython is returned."""
-    found = installed(version)
-    if found:
-        return found
-    with _lock:
-        fetch = _fetches.get(version)
-        if fetch is not None and fetch.phase == "done":
-            del _fetches[version]
-            if fetch.error is not None:
-                raise fetch.error
-            if fetch.pvpython:
-                return fetch.pvpython
-    fetch = start(version)
-    if fetch is None:
+def wait(version: str, watch: Watch, why: str) -> str:
+    """pvpython of ``version`` for this machine, fetched first when it is not here.
+
+    The fetch is waited for as long as it goes on, and each few seconds
+    ``watch.progress`` hears how far it has got, after ``why`` (why it is fetched).
+    A cancel ends the wait, not the fetch: the next attach finds it further on or
+    done. A fetch that stops getting bytes fails on its own read timeout.
+    """
+    began = time.monotonic()
+    told = 0.0
+    while True:
         found = installed(version)
         if found:
             return found
-        raise ParaViewError("client_fetch_failed", f"ParaView {version} is not here.")
-    raise ParaViewError(
-        "client_fetching",
-        f"This machine has no ParaView {version}, which the ParaView server it joins "
-        f"runs, so clio-kit is fetching Kitware's build into {cache_root()}: "
-        f"{fetch.describe()}. Try again in a minute.",
-    )
+        with _lock:
+            fetch = _fetches.get(version)
+            if fetch is not None and fetch.phase == "done":
+                del _fetches[version]
+                if fetch.error is not None:
+                    raise fetch.error
+                if fetch.pvpython:
+                    return fetch.pvpython
+                fetch = None
+        if fetch is None:
+            fetch = start(version)
+            if fetch is None:
+                continue
+        now = time.monotonic()
+        if watch.cancelled():
+            raise ParaViewError(
+                "cancelled",
+                f"Waiting for ParaView {version} was cancelled after "
+                f"{now - began:.0f} s. Its fetch goes on, and the next open_view "
+                "picks it up where it is.",
+            )
+        if watch.progress is not None and (not told or now - told >= 5.0):
+            told = now
+            watch.progress(
+                f"{why} clio-kit is fetching Kitware's ParaView {version} into "
+                f"{cache_root()}: {fetch.describe()}"
+            )
+        time.sleep(1.0)
+
+
+def _order(version: str) -> tuple[int, ...]:
+    return tuple(int(p) if p.isdigit() else 0 for p in version.split("."))
+
+
+def fetchable() -> list[str]:
+    """The versions clio-kit can fetch for this machine, newest first."""
+    here = machine()
+    return sorted({v for v, m in BUILDS if m == here}, key=_order, reverse=True)
+
+
+def _chosen_file() -> Path:
+    return cache_root() / "chosen"
+
+
+def chosen() -> str | None:
+    """The version an earlier attach chose for this machine when none was set, while
+    it can still be had: later attaches keep it rather than change ParaView."""
+    try:
+        version = _chosen_file().read_text("utf-8").strip()
+    except OSError:
+        return None
+    if version and (installed(version) or (version, machine()) in BUILDS):
+        return version
+    return None
+
+
+def choose() -> str | None:
+    """The version to fetch for this machine when none is set: the one chosen
+    before, else the newest clio-kit can fetch; None when it can fetch none."""
+    return chosen() or next(iter(fetchable()), None)
+
+
+def remember(version: str) -> None:
+    """Keep ``version`` as this machine's chosen ParaView."""
+    try:
+        cache_root().mkdir(parents=True, exist_ok=True)
+        _chosen_file().write_text(version, "utf-8")
+    except OSError:
+        pass  # the next attach chooses again, the same way
