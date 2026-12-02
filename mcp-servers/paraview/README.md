@@ -194,8 +194,10 @@ change restarts the front, so a fetch survives it: the bytes kept in
 holding a lock file it keeps fresh, any other front follows its progress
 instead of starting again. Set `PARAVIEW_VERSION` as soon as the server's
 version is known, before its job runs, so the client is here when the job
-serves. Pinned builds:
-5.13.1 for Windows x86-64. On Windows the node half runs natively, without
+serves. Pinned builds, all 5.13.1: Windows x86-64 (zip), Linux x86-64
+(tar.gz) and macOS arm64 and x86-64 (dmg, mounted with the system's `hdiutil`
+and its app copied out). Kitware publishes no 5.13.1 for Linux arm64. On Windows
+the node half runs natively, without
 `ssh` or a shell; delete the cache folder to remove the fetched client.
 
 ## Tools
