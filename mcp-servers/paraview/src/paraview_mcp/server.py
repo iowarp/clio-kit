@@ -373,7 +373,10 @@ def open_arguments(
         **_hints(read_only=False, destructive=True, idempotent=True),
         "openWorldHint": True,
     },
-    meta={**_data_paths(path="read"), STATE_META: VIEW_STATE},
+    meta={
+        **_data_paths(**{"path": "read", "view.path": "read"}),
+        STATE_META: VIEW_STATE,
+    },
     tags={"paraview", "scene", "view"},
 )
 async def open_view(

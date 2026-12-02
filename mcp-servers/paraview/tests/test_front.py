@@ -135,10 +135,11 @@ async def test_path_arguments_are_declared_where_paraview_runs() -> None:
         if (tool.meta or {}).get("ai.iowarp.clio/paths")
     }
     # The test process sets no address: ParaView runs on this machine. open_view's path
-    # is read by the pvserver a call joins; the exports are written by the node half.
+    # and its view descriptor's path are read by the pvserver a call joins; the exports
+    # are written by the node half.
     joined = {"machine": "local", "remote_when_set": "pvserver", "access": "read"}
     assert declared == {
-        "open_view": {"path": joined},
+        "open_view": {"path": joined, "view.path": joined},
         "export_artifact": {"path": {"machine": "local", "access": "write"}},
         "export_animation": {"path": {"machine": "local", "access": "write"}},
         "export_scene": {"path": {"machine": "local", "access": "write"}},
