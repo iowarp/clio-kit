@@ -15,16 +15,17 @@ class ParaViewError(Exception):
         return f"{self.message} [{self.code}]"
 
 
-HOW_TO_POINT = (
-    "Where ParaView is found is set by the ParaView connector's values, which the "
-    "person or the agent can set: to use a ParaView on another machine, set `address` "
-    "('Where ParaView runs') to its SSH host name, and `via` ('Jump host') if it is "
-    "reached through another host; to use one on this machine, set `prepare` "
-    "('Command to run first') to a line that puts pvpython on the PATH, for example "
-    "'module load paraview' or 'export PATH=/opt/paraview/bin:$PATH'. To join a "
-    "pvserver whose port something already forwards to this machine (a job "
-    "service's forward, for example), set `pvserver` to that local host:port and "
-    "leave `address` empty: the client then runs here and needs no SSH of its own."
+#: How to point the connector at a ParaView on another machine.
+ELSEWHERE = (
+    "to use a ParaView on another machine, set `address` ('Where ParaView runs') to "
+    "its SSH host name, and `via` ('Jump host') if it is reached through another host"
+)
+
+#: How to put an installed pvpython on the PATH of the machine looked on.
+PREPARE = (
+    "to use one installed {where}, set `prepare` ('Command to run first') to a line "
+    "that puts pvpython on the PATH, for example 'module load paraview' or "
+    "'export PATH=/opt/paraview/bin:$PATH'"
 )
 
 #: Added to SSH failures when the connector also names a pvserver.
@@ -35,11 +36,23 @@ PREFER_FORWARD = (
 )
 
 
-def no_paraview(where: str, detail: str = "") -> ParaViewError:
-    """No pvpython was found where the connector looked."""
+def no_paraview(where: str, detail: str = "", remote: bool = False) -> ParaViewError:
+    """No pvpython was found where the connector looked, and none can be fetched
+    there: another machine is never fetched to, and this one only when Kitware has
+    a build pinned for it."""
     extra = f" {detail}" if detail else ""
+    if remote:
+        why = "clio-kit fetches ParaView only to the machine it runs on"
+        options = (
+            f"{PREPARE.format(where=where)}; or, {ELSEWHERE}; or clear `address` and "
+            "`via` so ParaView runs on this machine, which clio-kit fetches it to."
+        )
+    else:
+        why = "clio-kit has no Kitware build pinned for this machine to fetch"
+        options = f"{PREPARE.format(where=where)}; or, {ELSEWHERE}."
     return ParaViewError(
         "no_paraview",
-        f"No ParaView was found {where}: pvpython is not on the PATH.{extra} "
-        + HOW_TO_POINT,
+        f"No ParaView was found {where}: pvpython is not on the PATH, and {why}."
+        f"{extra} The ParaView connector's values, which the person or the agent can "
+        f"set, say where it is found: {options}",
     )

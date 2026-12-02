@@ -38,7 +38,7 @@ these from the values the person (or the agent) gives:
 | `PARAVIEW_VIA` | A jump host, used when `~/.ssh/config` gives the host no `ProxyJump` |
 | `PARAVIEW_PREPARE` | A shell line run first, for example `module load paraview`, so that `pvpython` is on the PATH |
 | `PARAVIEW_PVSERVER` | A running `pvserver` to join, as `host:port` from where the node half runs, for example a relay's local port for a `pvserver` in a cluster job. Empty: join one on port 11111 of that machine if it listens |
-| `PARAVIEW_VERSION` | The ParaView version the node half must run, for example `5.13.1` to match that `pvserver`. Empty: any `pvpython` found |
+| `PARAVIEW_VERSION` | The ParaView version the node half must run, for example `5.13.1` to match that `pvserver`. Empty: any `pvpython` found, else the newest build clio-kit fetches for this machine |
 
 `ssh ares; ssh ares-compute-08` is the address `ares-compute-08` via `ares`.
 The front runs the system `ssh` with `BatchMode=yes` and your own keys, agent
@@ -180,8 +180,15 @@ When `PARAVIEW_ADDRESS` is empty and the `pvpython` on the PATH is not the
 official binaries for that version into clio-kit's cache
 (`$CLIO_KIT_CACHE_DIR/paraview-client/`, else `<user cache>/clio-kit/paraview-client/`),
 checks the archive's SHA-256 against the one pinned in `client.py`, and uses
-its `pvpython`. The fetch starts in the background when the server starts; an
-attach before it finishes says so and asks to try again shortly. A connector
+its `pvpython`. With no `PARAVIEW_VERSION` and no `pvpython` on the PATH, it
+takes the newest build pinned for this machine and keeps that choice in
+`paraview-client/chosen`, so later attaches use the same ParaView. To join a
+`pvserver`, the version must be set, since the front can't learn it before
+joining: without it the attach fails with `paraview_version_needed`. The fetch
+starts in the background when the server starts, and an attach waits for it,
+reporting its progress, for as long as it goes on; a cancel ends the wait, not
+the fetch. `no_paraview` remains only when nothing can be fetched: on another
+machine, or on one with no pinned build. A connector
 change restarts the front, so a fetch survives it: the bytes kept in
 `<version>.part` are resumed with an HTTP range, and while one front fetches,
 holding a lock file it keeps fresh, any other front follows its progress
