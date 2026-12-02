@@ -335,6 +335,8 @@ def test_local_attach_without_pvpython_fails_clearly(
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
     monkeypatch.delenv("CLIO_KIT_CACHE_DIR", raising=False)
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    # A machine Kitware has no pinned build for, so nothing is fetched.
+    monkeypatch.setattr(attach.client, "machine", lambda: "linux-riscv64")
     attacher = attach.Attacher(Settings(target=Target()))
     with pytest.raises(ParaViewError) as caught:
         attacher.ensure()
@@ -391,6 +393,7 @@ async def test_scene_tool_without_paraview_returns_the_message(
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
     monkeypatch.delenv("PARAVIEW_ADDRESS", raising=False)
     monkeypatch.setattr(server, "_attachers", {})
+    monkeypatch.setattr("paraview_mcp.client.machine", lambda: "linux-riscv64")
     async with Client(mcp) as client:
         result = await client.call_tool(
             "open_view", {"path": "/data/x.vti"}, raise_on_error=False
