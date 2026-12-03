@@ -516,6 +516,9 @@ async def open_view(
             "scene": summary["scene"],
             "already_open": bool(summary.get("already_open")),
             "summary": summary,
+            # A view drawn where the connector pointed hands this back to view_status,
+            # so a connector changed since then ends the view with that reason.
+            **({} if key else {"connector_pvserver": chosen.settings.pvserver or ""}),
         },
         meta={
             SERVICE_META: {"port": port, "token": link.token},
@@ -587,21 +590,54 @@ def view_status(
     scene: Annotated[
         str | None, Field(description="The scene id the view shows.")
     ] = None,
+    connector_pvserver: Annotated[
+        str | None,
+        Field(
+            description="For a view drawn where the connector pointed: the pvserver "
+            "the connector named when the view opened ('' for none), as open_view "
+            "returned it."
+        ),
+    ] = None,
 ) -> ToolResult:
     """For the live view: whether the ParaView behind it still runs, and if it went,
     why. A view whose page cannot reach ParaView asks this, so it shows the reason
     instead of drawing nothing. A node half that went while its pvserver runs is
     started again with its scenes; this says each try."""
     key = _scene_keys.get(scene or "", _current)
-    status = (
-        _attachers[key].status(scene)
-        if key in _attachers
-        else {
+    if key in _attachers:
+        status = _attachers[key].status(scene)
+    else:
+        status = _connector_moved(connector_pvserver) or {
             "state": "closed",
             "text": "No ParaView node half is open.",
         }
-    )
     return ToolResult(content=[_text(status["text"])], structured_content=status)
+
+
+def _connector_moved(shown: str | None) -> dict[str, Any] | None:
+    """Why a view drawn where the connector pointed has ended, when the connector
+    names another pvserver now (``shown`` is the one it named then), else None.
+
+    The host starts these tools again on a changed connector value, so the view's
+    node half went with the tools that had it, and nothing joins ``shown`` again.
+    """
+    if shown is None:
+        return None
+    now = from_environment().pvserver or ""
+    if now == shown:
+        return None
+    was = f"the pvserver at {shown}" if shown else "no pvserver"
+    if now:
+        change = f"now names the pvserver at {now}, not {was} this view showed"
+    else:
+        change = f"no longer names a pvserver (its value was cleared; it named {was})"
+    return {
+        "state": "lost",
+        "code": "connector_changed",
+        "text": f"The paraview connector {change}, so ParaView for this view was "
+        "closed with that change and this view has ended. The scenes are saved: "
+        "open_view on a running pvserver opens them again.",
+    }
 
 
 @mcp.tool(
