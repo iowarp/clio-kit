@@ -101,6 +101,8 @@
       stillTrying: ' Still trying.',
       keptBelow: ' The last picture stays below and no longer changes.',
       keptAlt: 'The last picture ParaView drew',
+      statusFailed: 'This view could not ask whether ParaView still runs, so it cannot say why it shows no '
+        + 'live picture; it keeps asking. The host said: ',
     },
     es: {
       opening: 'Abriendo la vista de ParaView…',
@@ -119,6 +121,8 @@
       stillTrying: ' Seguimos intentándolo.',
       keptBelow: ' La última imagen queda debajo y ya no cambia.',
       keptAlt: 'La última imagen que dibujó ParaView',
+      statusFailed: 'Esta vista no pudo preguntar si ParaView sigue en marcha, así que no puede decir por qué '
+        + 'no muestra una imagen en vivo; sigue preguntando. La aplicación anfitriona dijo: ',
     },
     ja: {
       opening: 'ParaView ビューを開いています…',
@@ -137,6 +141,8 @@
       stillTrying: ' 引き続き試行しています。',
       keptBelow: ' 最後の画像は下に残り、もう変わりません。',
       keptAlt: 'ParaView が最後に描画した画像',
+      statusFailed: 'このビューは ParaView がまだ動いているか確認できなかったため、ライブ画像が表示されない理由を'
+        + '示せません。確認を続けています。ホストの応答: ',
     },
     el: {
       opening: 'Άνοιγμα της προβολής ParaView…',
@@ -155,6 +161,8 @@
       stillTrying: ' Συνεχίζουμε να προσπαθούμε.',
       keptBelow: ' Η τελευταία εικόνα μένει από κάτω και δεν αλλάζει πια.',
       keptAlt: 'Η τελευταία εικόνα που σχεδίασε το ParaView',
+      statusFailed: 'Αυτή η προβολή δεν μπόρεσε να ρωτήσει αν το ParaView εκτελείται ακόμη, οπότε δεν μπορεί να πει '
+        + 'γιατί δεν δείχνει ζωντανή εικόνα. Συνεχίζει να ρωτά. Η εφαρμογή υποδοχής απάντησε: ',
     },
   };
   const EN = STRINGS.en;
@@ -244,8 +252,7 @@
     if (!frame.src || stopped) return;
     setTimeout(() => {
       if (pageReady || linkUp || stopped || checking || relaunching) return;
-      const scene = opened && opened.structuredContent ? opened.structuredContent.scene : undefined;
-      request('tools/call', { name: 'view_status', arguments: scene ? { scene } : {} })
+      request('tools/call', { name: 'view_status', arguments: statusArguments() })
         .then((result) => {
           const status = (result && result.structuredContent) || {};
           if (pageReady || linkUp || stopped) return;
@@ -340,7 +347,19 @@
   let checking = false;
   let waiting = '';
   const RELAUNCH_LOOK_MS = 3000;
+  // Status checks that failed in a row, and how many before the view says so.
+  const FAILED_LOOKS = 3;
+  let failedLooks = 0;
   let relaunching = false;
+  // What view_status needs to say why the view's ParaView went: its scene, and the
+  // pvserver the connector named when it opened, for a view drawn there.
+  function statusArguments() {
+    const shown = (opened && opened.structuredContent) || {};
+    const args = {};
+    if (shown.scene) args.scene = shown.scene;
+    if (typeof shown.connector_pvserver === 'string') args.connector_pvserver = shown.connector_pvserver;
+    return args;
+  }
   function showRelaunch(text) {
     const shown = EN.reconnecting + text;
     showStatus(() => words.reconnecting + text, {
@@ -360,13 +379,17 @@
   function checkParaView() {
     if (checking || stopped || linkUp) return;
     checking = true;
-    const scene = opened && opened.structuredContent ? opened.structuredContent.scene : undefined;
-    request('tools/call', { name: 'view_status', arguments: scene ? { scene } : {} })
+    request('tools/call', { name: 'view_status', arguments: statusArguments() })
       .then((result) => {
         if (stopped || linkUp) return;
+        failedLooks = 0;
         const status = (result && result.structuredContent) || {};
         const text = String(status.text || '');
-        if (status.state === 'lost') { relaunching = false; stopView(text); return; }
+        // A relaunch lasts only while the server says so; any other answer ends it,
+        // so the checks below go on instead of waiting on a relaunch that has gone.
+        const wasRelaunching = relaunching;
+        if (status.state !== 'relaunching') relaunching = false;
+        if (status.state === 'lost') { stopView(text); return; }
         if (status.state === 'relaunching') {
           // ParaView's node half is being started again with this scene: say each
           // try, let the person stop it, and look again soon.
@@ -376,9 +399,8 @@
           checkTimer = setTimeout(() => { if (!linkUp) checkParaView(); }, RELAUNCH_LOOK_MS);
           return;
         }
-        if (relaunching && status.state === 'running') {
+        if (wasRelaunching && status.state === 'running') {
           // Started again on the same port and token: load the page from it now.
-          relaunching = false;
           patience = 0;
           retries = 0;
           clearTimeout(retryTimer);
@@ -413,7 +435,26 @@
           scheduleReconnect();
         }
       })
-      .catch(() => {})
+      .catch((error) => {
+        // The check itself failed: the host cancelled it, or ParaView's tools were
+        // started again (a changed connector value does that). The view looks again,
+        // so the tools that answer next say what became of ParaView; a check that
+        // keeps failing says so in place of a reconnect line that no longer moves.
+        if (stopped || linkUp) return;
+        failedLooks += 1;
+        if (failedLooks >= FAILED_LOOKS) {
+          const said = String((error && error.message) || EN.unknownError);
+          const shown = EN.statusFailed + said;
+          if (shown !== waiting) {
+            waiting = shown;
+            tellHost('waiting', 'The ParaView view cannot tell whether ParaView runs. ' + shown, shown, pictureShown());
+          }
+          showStatus(() => words.statusFailed + said, true);
+        }
+        clearTimeout(checkTimer);
+        const wait = Math.min(LINK_WAIT_MS, RELAUNCH_LOOK_MS * 2 ** Math.max(0, failedLooks - 1));
+        checkTimer = setTimeout(() => { if (!linkUp) checkParaView(); }, wait);
+      })
       .finally(() => { checking = false; });
   }
 
