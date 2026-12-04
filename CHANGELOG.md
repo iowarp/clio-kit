@@ -4,6 +4,20 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
 
 ## Unreleased
 
+- **paraview 3.3.6, a restarted server starts its own node half behind a new
+  fence**: a server launch shared the ParaView node half another launch had
+  started, assuming every launch shares loopback. A sandboxed launch has its
+  own network fence (a Windows AppContainer, a Linux network namespace), so the
+  new launch's connection to the old node half was dropped, and the link read
+  that timeout as a busy node: `open_view` waited, reporting "it is busy (a
+  long render holds it)", for as long as the call lasted. The node half now
+  records its fence in `node.json` and is shared only with launches behind the
+  same fence; launches that share host loopback (macOS, an unfenced launch)
+  still share it. Only a reply that does not come is read as busy: a
+  connection that cannot be made means the node half is unreachable, and the
+  front starts its own node half beside it and restores the scene from its
+  saved manifest, leaving the other launch's view running.
+
 - **paraview 3.3.5, the fetched ParaView client is 5.13.3**: clio-kit fetches
   Kitware's ParaView 5.13.3, the newest 5.13 build, where it fetched 5.13.1. A
   client joins any pvserver of its own series (ParaView's handshake names only

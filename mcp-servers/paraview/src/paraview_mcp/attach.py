@@ -5,9 +5,9 @@ where ParaView runs:
 
 - ``site/``: trame, trame-vtk and trame-vuetify, built for that machine's pvpython;
 - ``code/``: the node half's code, copied over the same connection;
-- ``node.json``: the running node half's pid, port and token (mode 0600);
-  ``node-<namespace>.json`` when a server in another network namespace already
-  runs one here;
+- ``node.json``: the running node half's pid, port, token and fence (mode 0600);
+  ``node-<namespace>.json`` when a server behind another fence (network
+  namespace or Windows AppContainer) already runs one here;
 - ``scenes/<id>/manifest.json``: each scene, written after every commit.
 """
 
@@ -37,7 +37,7 @@ from .node_setup import (
     platform_tags,  # noqa: F401
     probe_script,
 )
-from .preparing import NodePreparing
+from .reporting import NodeReporting
 from .starting import StartLook, gone_error, wait_for_start  # noqa: F401
 from .transport import Transport, Watch, transport_for
 
@@ -45,7 +45,7 @@ from .transport import Transport, Watch, transport_for
 _SSH_CODES = frozenset({"ssh_failed", "unreachable", "forward_failed"})
 
 
-class Attacher(NodePreparing):
+class Attacher(NodeReporting):
     """Keeps at most one link to a node half and re-attaches when it drops.
 
     Once linked, a node half that has gone with its pvserver (``pvserver_lost``)
@@ -88,6 +88,8 @@ class Attacher(NodePreparing):
         #: The token and port a node half started in place of a gone one keeps.
         self._reuse: dict[str, Any] | None = None
         self._rejoining = False
+        #: Whether the last node half tried could not be reached at all.
+        self.fenced = False
         #: While a gone node half is started again: its tries and what they said.
         self.relaunch: dict[str, Any] | None = None
         #: Set by the person to stop starting a gone node half again.
@@ -223,140 +225,11 @@ class Attacher(NodePreparing):
         with self.lock:
             self._drop()
 
-    def status(self, scene: str | None = None) -> dict[str, Any]:
-        """Whether the linked node half runs, without waiting on it.
-
-        For a live view that cannot reach ParaView: ``running`` (it answers),
-        ``busy`` (it holds its loop, or a start or check is under way),
-        ``relaunching`` (it went while its pvserver runs, and is being started
-        again), ``lost`` (it went, with why) or ``closed`` (no node half was
-        linked). A ``scene`` whose view did not come back as it was is ``lost``
-        with what to do.
-        """
-        relaunch = self.relaunch
-        if relaunch is not None:
-            return self._relaunching(relaunch)
-        if not self.lock.acquire(blocking=False):
-            return {"state": "busy", "text": "ParaView is starting or busy."}
-        try:
-            link = self.link
-            if link is None:
-                if self.ended is not None:
-                    return {
-                        "state": "lost",
-                        "code": self.ended.code,
-                        "text": self.ended.message,
-                    }
-                if self.had_link:
-                    return {
-                        "state": "lost",
-                        "code": "node_lost",
-                        "text": "ParaView's node half went and was not started again "
-                        "(its pvserver has likely ended with its job). The scenes are "
-                        "saved: open_view on a running pvserver opens them again.",
-                    }
-                return {"state": "closed", "text": "No ParaView node half is open."}
-            try:
-                health = link.client.health()
-                if health.get("lost"):
-                    gone = gone_error(
-                        json.dumps({"reason": health["lost"]}),
-                        "",
-                        link.transport.where,
-                        self.scene,
-                    )
-                    if self._relaunchable():
-                        return self._relaunching(self._kick(gone.message, rejoin=True))
-                    return {"state": "lost", "code": gone.code, "text": gone.message}
-                if scene and scene in self.reopen:
-                    return {
-                        "state": "lost",
-                        "code": "view_moved",
-                        "text": self.reopen[scene],
-                    }
-                return {"state": "running", "text": "ParaView answers."}
-            except LinkError as exc:
-                if exc.busy:
-                    return {
-                        "state": "busy",
-                        "text": "ParaView is busy with a long step, such as a "
-                        "render or a measurement.",
-                    }
-            if link.transport.alive():
-                try:
-                    gone = self._gone(link.transport, link.folder, link.slot)
-                except ParaViewError as exc:
-                    gone = exc
-            else:
-                gone = gone_error("", "", link.transport.where, self.scene)
-            if gone.code in _RELAUNCHED and self._relaunchable():
-                rejoin = gone.code == "pvserver_lost"
-                return self._relaunching(self._kick(gone.message, rejoin=rejoin))
-            return {"state": "lost", "code": gone.code, "text": gone.message}
-        finally:
-            self.lock.release()
-
-    def describe(self) -> dict[str, Any]:
-        target = self.settings.target
-        link = self.link
-        out: dict[str, Any] = {
-            "where": (
-                f"on the ParaView server at {self.settings.pvserver}, through "
-                f"a client {target.describe()}"
-                if self.settings.pvserver
-                else target.describe()
-            ),
-            "address": target.address,
-            "via": target.via,
-            "prepare": target.prepare,
-            "pvserver": self.settings.pvserver,
-            "attached": link is not None,
-        }
-        if self.settings.version:
-            out["paraview_version"] = self.settings.version
-            fetched = client.installed_of(self.settings.version)
-            out["paraview_client"] = fetched[1] if fetched else None
-        if link is not None:
-            out.update(
-                folder=link.folder,
-                pvpython=link.pvpython,
-                paraview=link.paraview,
-                node_pid=link.node.get("pid"),
-                pvserver_session=link.node.get("session"),
-                environment_built_from=link.built_from,
-                built_this_attach=link.built_now,
-                code_copied_this_attach=link.uploaded_now,
-                attach_seconds=link.timings,
-            )
-        return out
-
     # -- starting a gone node half again -----------------------------------------
     def _relaunchable(self) -> bool:
         """Whether a node half that went is started again: it showed scenes, and
         the person has not stopped that."""
         return bool(self.views) and not self.relaunch_stop.is_set()
-
-    def _relaunching(self, relaunch: dict[str, Any]) -> dict[str, Any]:
-        tries = int(relaunch.get("tries") or 0)
-        text = (
-            (
-                "ParaView's connection to its pvserver closed, so it is joining the "
-                "pvserver again with the same scenes"
-                if relaunch.get("rejoin")
-                else "ParaView's node half stopped while its pvserver still runs, so it "
-                "is being started again with the same scenes"
-            )
-            + (f" (try {tries})" if tries else "")
-            + "."
-        )
-        if relaunch.get("last"):
-            text += f" Last: {relaunch['last']}"
-        return {
-            "state": "relaunching",
-            "tries": tries,
-            "since": relaunch.get("since"),
-            "text": text,
-        }
 
     def _kick(self, why: str, rejoin: bool = False) -> dict[str, Any]:
         """Start the background relaunch, once; its state. ``rejoin`` when the node
@@ -664,13 +537,15 @@ class Attacher(NodePreparing):
             # A node half joins one pvserver for its life; another one needs a new node.
             node_hash += "+pv=" + settings.pvserver
         link = None
+        fenced = False
         if node is not None and node.get("code_hash") == node_hash:
             # Another front with other knobs (one a connector change superseded,
             # say) may still show views through it: share it rather than stop it.
             # Its knobs hold until it ends; the next node half takes these.
             link = self._try_link(transport, folder, node, pvpython, env)
+            fenced = link is None and self.fenced
         if link is None and not opening and self.had_link:
-            if node is not None and self._matches(node, node_hash):
+            if node is not None and not fenced and self._matches(node, node_hash):
                 waiting = (
                     f" It joined the pvserver at {settings.pvserver}: if that has "
                     "ended (its job finished, say), the node half may be waiting on "
@@ -689,7 +564,18 @@ class Attacher(NodePreparing):
             # than show an empty scene in its place.
             raise self._gone(transport, folder, slot)
         if link is None:
-            if node is not None:
+            beside = ""
+            if fenced and slot == base:
+                # Its port is behind another fence (another launch's sandbox):
+                # it still shows that launch's views, so leave it be and run beside.
+                beside = (
+                    native.own_slot(base)
+                    if self._native
+                    else (f"{base}-{marks['NS']}" if marks.get("NS") else "")
+                )
+            if beside:
+                slot = beside
+            elif node is not None:
                 freed = self._stop_node(transport, folder, node, slot)
                 if not freed and slot == base:
                     # Another sandbox's node half would not let go: run beside it.
@@ -730,6 +616,9 @@ class Attacher(NodePreparing):
         pvpython: str,
         env: dict[str, Any],
     ) -> Link | None:
+        """A link to ``node``, or None. ``self.fenced`` then says whether its port
+        could not be reached at all (it is behind another fence), rather than gone."""
+        self.fenced = False
         try:
             port = transport.forward(int(node["port"]), self.local_port)
         except ParaViewError:
@@ -755,8 +644,9 @@ class Attacher(NodePreparing):
         A software volume render holds the node's loop for tens of seconds. A health
         check that times out then means "busy", not "gone": restarting it would lose
         the open scene. So a busy node half is waited for as long as it stays busy,
-        and the wait is said; only a refused link fails. The person ends the wait by
-        cancelling the call.
+        and the wait is said; only a refused or unreachable link fails (setting
+        ``self.fenced`` when the port could not be reached at all). The person ends
+        the wait by cancelling the call.
         """
         stop, said = self._call
         began = time.monotonic()
@@ -766,6 +656,7 @@ class Attacher(NodePreparing):
                 return True
             except LinkError as exc:
                 if not exc.busy:
+                    self.fenced = exc.unreachable
                     return False
             if self.cancel.is_set() or (stop is not None and stop.is_set()):
                 raise ParaViewError(
@@ -821,9 +712,6 @@ BEAT = 10.0
 
 #: How long giving a scene up waits for a check or a stopped start to let go.
 _LET_GO_WAIT = 20.0
-
-#: Why a node half went that has it started again with its scenes.
-_RELAUNCHED = ("node_lost", "pvserver_lost")
 
 #: How joining a pvserver again fails when the pvserver has ended.
 _JOIN_ENDED = ("pvserver_join_failed", "pvserver_join_stalled", "pvserver_lost")

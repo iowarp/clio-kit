@@ -1,0 +1,162 @@
+"""What the attacher says about its node half without waiting on it: whether it
+runs, is busy, is being started again or went, and where it is attached."""
+
+from __future__ import annotations
+
+import json
+import threading
+from collections.abc import Callable
+from typing import Any
+
+from . import client
+from .errors import ParaViewError
+from .link import Link, LinkError
+from .preparing import NodePreparing
+from .starting import gone_error
+
+#: Why a node half went that has it started again with its scenes.
+_RELAUNCHED = ("node_lost", "pvserver_lost")
+
+
+class NodeReporting(NodePreparing):
+    """Mixed into the attacher: its status and description."""
+
+    link: Link | None
+    lock: threading.RLock
+    had_link: bool
+    ended: ParaViewError | None
+    reopen: dict[str, str]
+    relaunch: dict[str, Any] | None
+
+    # Provided by the attacher.
+    _relaunchable: Callable[[], bool]
+    _kick: Callable[..., dict[str, Any]]
+
+    def status(self, scene: str | None = None) -> dict[str, Any]:
+        """Whether the linked node half runs, without waiting on it.
+
+        For a live view that cannot reach ParaView: ``running`` (it answers),
+        ``busy`` (it holds its loop, or a start or check is under way),
+        ``relaunching`` (it went while its pvserver runs, and is being started
+        again), ``lost`` (it went, with why) or ``closed`` (no node half was
+        linked). A ``scene`` whose view did not come back as it was is ``lost``
+        with what to do.
+        """
+        relaunch = self.relaunch
+        if relaunch is not None:
+            return self._relaunching(relaunch)
+        if not self.lock.acquire(blocking=False):
+            return {"state": "busy", "text": "ParaView is starting or busy."}
+        try:
+            link = self.link
+            if link is None:
+                if self.ended is not None:
+                    return {
+                        "state": "lost",
+                        "code": self.ended.code,
+                        "text": self.ended.message,
+                    }
+                if self.had_link:
+                    return {
+                        "state": "lost",
+                        "code": "node_lost",
+                        "text": "ParaView's node half went and was not started again "
+                        "(its pvserver has likely ended with its job). The scenes are "
+                        "saved: open_view on a running pvserver opens them again.",
+                    }
+                return {"state": "closed", "text": "No ParaView node half is open."}
+            try:
+                health = link.client.health()
+                if health.get("lost"):
+                    gone = gone_error(
+                        json.dumps({"reason": health["lost"]}),
+                        "",
+                        link.transport.where,
+                        self.scene,
+                    )
+                    if self._relaunchable():
+                        return self._relaunching(self._kick(gone.message, rejoin=True))
+                    return {"state": "lost", "code": gone.code, "text": gone.message}
+                if scene and scene in self.reopen:
+                    return {
+                        "state": "lost",
+                        "code": "view_moved",
+                        "text": self.reopen[scene],
+                    }
+                return {"state": "running", "text": "ParaView answers."}
+            except LinkError as exc:
+                if exc.busy:
+                    return {
+                        "state": "busy",
+                        "text": "ParaView is busy with a long step, such as a "
+                        "render or a measurement.",
+                    }
+            if link.transport.alive():
+                try:
+                    gone = self._gone(link.transport, link.folder, link.slot)
+                except ParaViewError as exc:
+                    gone = exc
+            else:
+                gone = gone_error("", "", link.transport.where, self.scene)
+            if gone.code in _RELAUNCHED and self._relaunchable():
+                rejoin = gone.code == "pvserver_lost"
+                return self._relaunching(self._kick(gone.message, rejoin=rejoin))
+            return {"state": "lost", "code": gone.code, "text": gone.message}
+        finally:
+            self.lock.release()
+
+    def describe(self) -> dict[str, Any]:
+        target = self.settings.target
+        link = self.link
+        out: dict[str, Any] = {
+            "where": (
+                f"on the ParaView server at {self.settings.pvserver}, through "
+                f"a client {target.describe()}"
+                if self.settings.pvserver
+                else target.describe()
+            ),
+            "address": target.address,
+            "via": target.via,
+            "prepare": target.prepare,
+            "pvserver": self.settings.pvserver,
+            "attached": link is not None,
+        }
+        if self.settings.version:
+            out["paraview_version"] = self.settings.version
+            fetched = client.installed_of(self.settings.version)
+            out["paraview_client"] = fetched[1] if fetched else None
+        if link is not None:
+            out.update(
+                folder=link.folder,
+                pvpython=link.pvpython,
+                paraview=link.paraview,
+                node_pid=link.node.get("pid"),
+                pvserver_session=link.node.get("session"),
+                environment_built_from=link.built_from,
+                built_this_attach=link.built_now,
+                code_copied_this_attach=link.uploaded_now,
+                attach_seconds=link.timings,
+            )
+        return out
+
+    def _relaunching(self, relaunch: dict[str, Any]) -> dict[str, Any]:
+        tries = int(relaunch.get("tries") or 0)
+        text = (
+            (
+                "ParaView's connection to its pvserver closed, so it is joining the "
+                "pvserver again with the same scenes"
+                if relaunch.get("rejoin")
+                else "ParaView's node half stopped while its pvserver still runs, so it "
+                "is being started again with the same scenes"
+            )
+            + (f" (try {tries})" if tries else "")
+            + "."
+        )
+        if relaunch.get("last"):
+            text += f" Last: {relaunch['last']}"
+        return {
+            "state": "relaunching",
+            "tries": tries,
+            "since": relaunch.get("since"),
+            "text": text,
+        }
