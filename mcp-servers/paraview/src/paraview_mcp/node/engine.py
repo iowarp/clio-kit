@@ -597,8 +597,14 @@ class Engine(
         index: int | None = None,
         time: float | None = None,
         latest: bool | None = None,
+        final: bool | None = None,
     ) -> dict[str, Any]:
         scene = self.require_scene()
+        if final:
+            self.source_ended(scene)
+            self._apply_time(scene)
+            self.update_view_mode()
+            return {"time": self.time_summary(), "ended": True}
         if self.charting():
             if index is not None or time is not None:
                 raise CommandError(

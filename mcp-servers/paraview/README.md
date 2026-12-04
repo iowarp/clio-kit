@@ -211,7 +211,7 @@ Building a scene is free; managing its view is tooled
 | --- | --- |
 | `open_view` | Opens a dataset (a glob opens a file series; `growing` follows one still being written), or a view descriptor (`view`), or restores a scene by id, and returns the live view |
 | `run_scene_script` | Builds or changes the scene with `paraview.simple` code run inside it: readers (a second dataset too), filters, colours. It is saved with the scene and replayed on restore |
-| `set_timestep` | Moves in time or follows the latest step |
+| `set_timestep` | Moves in time or follows the latest step; `final` reads a growing source once more after its run ended |
 | `watch_steps` | Watches a growing source: reports each new step as progress and ends when the run stops or reaches its expected steps (an MCP task where the host supports them) |
 | `set_camera`, `fit_camera` | Move the camera |
 | `inspect_selection`, `measure_field` | Exact values: what the person picked, a field's statistics and histogram |
@@ -277,6 +277,12 @@ when the expected steps are written, when the source is not marked as growing, o
 nothing changed on disk for `idle_seconds`, default 300, or three times the
 longest gap between steps if that is longer), or when the person cancels. It
 takes no time limit unless a person asks for one (`max_seconds`). When the run
+that writes the source ends, the agent calls `set_timestep` with `final` once
+(relay reports this as `bound_ended_at` on the view's serve, which it keeps up
+after the run so the person sees the end). The view reads the source once more,
+its last file included without waiting for it to settle, and stops following
+it: a view on the latest step shows the run's last step, a parked one stays
+where it is, and a catch-up ends. When the run
 ends, `measure_over_time` gives the statistics of a field at every step.
 
 A growing source can be opened as soon as the run starts. While it is not there

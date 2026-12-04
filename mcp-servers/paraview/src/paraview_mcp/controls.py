@@ -42,11 +42,24 @@ async def set_timestep(
             "chart, true follows the newest rows and false keeps the chart where it is."
         ),
     ] = None,
+    final: Annotated[
+        bool | None,
+        Field(
+            description="True once the run writing a growing source has ended (relay "
+            "reports bound_ended_at on the view's serve, or the run's own end): reads "
+            "it once more, its last step included, and stops following it. A view "
+            "following the latest step then shows the run's last step; one the person "
+            "parked stays where it is. Call it once, with nothing else."
+        ),
+    ] = None,
 ) -> str:
     """Show another time step, or follow the latest one."""
-    result, _ = await run(
-        ctx, "set_timestep", {"index": index, "time": time, "latest": latest}
-    )
+    args = {"index": index, "time": time, "latest": latest}
+    if final:
+        args["final"] = True
+    result, _ = await run(ctx, "set_timestep", args)
+    if result.get("ended"):
+        return "The run has ended; read once more. " + present.time_line(result["time"])
     return present.time_line(result["time"])
 
 

@@ -226,6 +226,9 @@ class SourceGrowth:
     _seen_scene: str | None
     _replay: int | None
     _replay_armed: str | None
+    #: Set while the source is read once more after its run ended: every file is
+    #: final, so none waits to settle (``source_ended``).
+    _ended_read: bool = False
     last_growth: float | None
     checked_at: float
     _coloured_at: float
@@ -296,6 +299,8 @@ class SourceGrowth:
         file this node has seen unchanged that long is read whatever the clocks
         say."""
         key = look.get("key") or ()
+        if self._ended_read:
+            return tuple(key)
         fresh = fresh_files(key, int(look.get("now") or 0))
         now = time.monotonic()
         seen = self._quiet.get(item["id"], {})
@@ -659,6 +664,21 @@ class SourceGrowth:
         self.reframed = self.follow_frame()
         self.commit("replay")
         return self._replay is not None
+
+    def source_ended(self, scene: dict[str, Any]) -> None:
+        """The run writing a growing source has ended: read it once more, its last
+        file included (no file is still being written), and stop following it. A
+        catch-up from the first step ends; a view following the latest step shows
+        the run's last step, and a view the person parked stays where it is."""
+        dataset = scene.get("dataset") or {}
+        if dataset.get("growing"):
+            self._ended_read = True
+            try:
+                self.check_growth(fresh=True)
+            finally:
+                self._ended_read = False
+            dataset["growing"] = False
+        self._replay = self._replay_armed = None
 
     def cmd_steps(self, after: int = 0, check: bool = True) -> dict[str, Any]:
         """The scene's time steps from index ``after`` on, each with when it was first

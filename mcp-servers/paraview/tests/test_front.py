@@ -747,6 +747,21 @@ async def test_a_call_the_host_marks_as_a_views_is_the_persons(
     assert client.actors == ["agent", "person", "agent"]
 
 
+async def test_a_final_read_after_the_run_ended_reaches_the_node(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Relay keeps a bound view up after its run; one final read shows the last step."""
+    from paraview_mcp import server
+
+    ended = {"time": {"steps": 3, "index": 2, "follow_latest": True}, "ended": True}
+    client = _FakeClient({"set_timestep": ended})
+    monkeypatch.setattr(server, "_attachers", {"": _FakeAttacher(client)})
+    async with Client(mcp) as mcp_client:
+        result = await mcp_client.call_tool("set_timestep", {"final": True})
+    assert client.calls[0][1]["final"] is True
+    assert result.content[0].text.startswith("The run has ended; read once more.")
+
+
 async def test_open_view_declares_what_its_view_reports() -> None:
     """FP-D11: the keys a dashboard links by, and the tool that sets the time."""
     from paraview_mcp import server
