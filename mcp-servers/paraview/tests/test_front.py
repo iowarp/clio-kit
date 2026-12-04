@@ -370,9 +370,36 @@ def test_no_paraview_here_fetches_the_pinned_build(
     with pytest.raises(ParaViewError) as caught:
         attacher.ensure()
     assert caught.value.code == "client_fetch_failed"
-    assert waited == ["5.13.1"]
-    assert attacher.settings.version == "5.13.1"
+    assert waited == ["5.13.3"]
+    assert attacher.settings.version == "5.13.3"
+    assert attach.client.chosen() == "5.13.3"
+
+
+def test_a_chosen_build_moves_to_the_newest_of_its_series_once_fetched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A machine that chose 5.13.1 keeps it until 5.13.3 is here, then moves to it.
+    monkeypatch.setenv("CLIO_KIT_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(attach.client, "machine", lambda: "windows-x86_64")
+    root = attach.client.cache_root()
+    name = "pvpython.exe" if os.name == "nt" else "pvpython"
+
+    def fetched(version: str) -> None:
+        bin_dir = root / version / "ParaView" / "bin"
+        bin_dir.mkdir(parents=True)
+        (bin_dir / name).write_text("")
+        (root / version / "READY").write_text("")
+
+    fetched("5.13.1")
+    attach.client.remember("5.13.1")
     assert attach.client.chosen() == "5.13.1"
+    assert attach.client.newest_of("5.13.1") == "5.13.3"
+    fetched("5.13.3")
+    assert attach.client.chosen() == "5.13.3"
+    assert attach.client.installed_of("5.13.1") == (
+        "5.13.3",
+        str(root / "5.13.3" / "ParaView" / "bin" / name),
+    )
 
 
 def test_local_folder_follows_the_host_cache(

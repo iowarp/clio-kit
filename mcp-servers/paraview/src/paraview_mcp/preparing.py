@@ -54,17 +54,19 @@ class NodePreparing:
     _watch: Callable[[], Watch]
 
     def _local_pvpython(self, found: str, env: dict[str, Any] | None) -> str:
-        """The pvpython of the wanted version here: one already fetched, the one on
-        PATH when it is that version, else one fetched now."""
+        """The pvpython of the wanted version's series here (a client joins any
+        pvserver of its series): the newest already fetched, the one on PATH when it
+        is of that series, else the newest of the series fetched now."""
         want = str(self.settings.version)
-        fetched = client.installed(want)
+        fetched = client.installed_of(want)
         if fetched:
-            return fetched
+            return fetched[1]
         if found:
             known = (
                 env.get("paraview") if env and env.get("pvpython") == found else None
             )
-            if (known or native.version_of(found, self._watch())) == want:
+            have = known or native.version_of(found, self._watch())
+            if have and client.series(have) == client.series(want):
                 return found
         why = (
             f"This machine has no ParaView {want}, which the pvserver it joins runs, so"
@@ -72,7 +74,7 @@ class NodePreparing:
             else f"This machine has no ParaView {want}, the version the connector "
             "names, so"
         )
-        return client.wait(want, self._watch(), why)
+        return client.wait(client.newest_of(want), self._watch(), why)
 
     def _interrogate(self, transport: Transport, pvpython: str) -> dict[str, Any]:
         pv = shlex.quote(pvpython)

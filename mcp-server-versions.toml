@@ -31,6 +31,9 @@ schema-version = 1
 # join fails at once on a refused address (a relay forward that moved).
 # 3.3.4 frees a scene from a node half that has ended, so a reopen on a relay
 # forward's new address restores it without restarting the server.
+# 3.3.5 fetches ParaView 5.13.3, the newest 5.13 build, and joins any pvserver
+# of the 5.13 series with it; a machine that holds 5.13.1 keeps it until 5.13.3
+# is fetched in the background.
 # slicer 1.0.0 is a new server: it slices STL, 3MF and STEP models with the
 # PrusaSlicer or OrcaSlicer already installed (never downloaded) and shows the
 # toolpaths layer by layer in an MCP Apps view (ui://slicer/layers).
@@ -160,7 +163,7 @@ node-hardware = "2.3.3"
 ocean = "1.0.0"
 pandas = "2.4.1"
 parallel-sort = "2.3.3"
-paraview = "3.3.4"
+paraview = "3.3.5"
 parquet = "2.3.1"
 pdf = "1.0.0"
 plot = "2.2.8"
