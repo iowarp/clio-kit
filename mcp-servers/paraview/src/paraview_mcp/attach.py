@@ -272,6 +272,12 @@ class Attacher(NodeReporting):
                 if link is not None and self._healthy(link):
                     return link
                 return self._restart(link, rejoin=True)
+            except ParaViewError as exc:
+                if exc.code == "pvserver_link_waiting":
+                    # The link to the pvserver has a gap: join again in the
+                    # background, for as long as the address takes connections.
+                    self._kick(exc.message, rejoin=True)
+                raise
             finally:
                 self._call = (None, None)
 
@@ -287,7 +293,9 @@ class Attacher(NodeReporting):
     def _relaunch_loop(self, relaunch: dict[str, Any]) -> None:
         """Try to start the node half again until it starts, the pvserver is seen to
         have gone, or the person stops it. Each try is said; there is no limit on
-        how many, only on a pvserver that takes no client for ``start_stall``."""
+        how many, only on a pvserver that takes no client for ``start_stall``. A
+        join whose address still takes connections waits for the link with no
+        limit at all: whatever forwards it (a relay serve) still runs."""
         wait = 2.0
         refused_since: float | None = None
         try:
@@ -318,6 +326,7 @@ class Attacher(NodeReporting):
                     if exc.code == "pvserver_lost":
                         self.ended = exc
                         return
+                    relaunch["waiting_link"] = exc.code == "pvserver_link_waiting"
                     if exc.code == "pvserver_join_failed":
                         refused_since = refused_since or time.monotonic()
                         quiet = time.monotonic() - refused_since
@@ -337,6 +346,7 @@ class Attacher(NodeReporting):
                     relaunch["last"] = exc.message
                 except LinkError as exc:
                     relaunch["last"] = f"the new node half did not answer: {exc}"
+                relaunch["next_s"] = wait
                 self.relaunch_stop.wait(wait)
                 wait = min(30.0, wait * 2)
         finally:

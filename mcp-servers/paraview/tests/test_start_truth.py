@@ -12,6 +12,7 @@ from test_front import SUMMARY, _FakeAttacher, _FakeClient
 
 from paraview_mcp import attach, present
 from paraview_mcp.attach import StartLook, wait_for_start
+from paraview_mcp.config import Settings, Target
 from paraview_mcp.errors import ParaViewError
 from paraview_mcp.node import drawn
 from paraview_mcp.node.main import prune_slots
@@ -146,6 +147,56 @@ def test_a_lost_note_says_the_pvserver_went() -> None:
     assert "open_view(scene='tgv-1')" in error.message
     other = attach.gone_error("", "Segmentation fault", "on ares")
     assert other.code == "node_lost" and "Segmentation fault" in other.message
+
+
+def test_a_join_whose_address_still_answers_waits_for_the_link() -> None:
+    from paraview_mcp.node.main import LINK_WAITING
+    from paraview_mcp.starting import start_failure
+
+    gap = start_failure(
+        "here", f"pvserver join failed: 127.0.0.1:5: it did not answer; {LINK_WAITING}"
+    )
+    assert gap.code == "pvserver_link_waiting"
+    assert "waiting for the link" in gap.message
+    closed = start_failure("here", "pvserver join failed: 127.0.0.1:5: refused")
+    assert closed.code == "pvserver_join_failed"
+
+
+def test_a_gap_in_the_link_is_waited_out_with_no_limit_on_tries() -> None:
+    attacher = attach.Attacher(
+        Settings(target=Target(), pvserver="127.0.0.1:5", start_stall=1)
+    )
+    attacher.views["s"] = (None, None)
+    waits: list[float] = []
+
+    class _Stop(threading.Event):
+        def wait(self, timeout: float | None = None) -> bool:
+            waits.append(timeout or 0)
+            return False
+
+    attacher.relaunch_stop = _Stop()
+    seen: list[str] = []
+    gap = ParaViewError("pvserver_link_waiting", "waiting for the link")
+
+    def restart(old: Any, rejoin: bool = False) -> Any:
+        if len(waits) < 40:
+            seen.append(attacher._relaunching(relaunch)["text"])
+            raise gap
+        return None
+
+    attacher._restart = restart  # type: ignore[method-assign]
+    relaunch: dict[str, Any] = {"tries": 0, "rejoin": True}
+    attacher._relaunch_loop(relaunch)
+    assert attacher.ended is None
+    assert len(waits) == 40 and max(waits) == 30.0
+    assert "waiting for the link to its pvserver" in seen[-1]
+
+    def refused(old: Any, rejoin: bool = False) -> Any:
+        raise ParaViewError("pvserver_lost", "the address closed")
+
+    attacher._restart = refused  # type: ignore[method-assign]
+    attacher._relaunch_loop({"tries": 0, "rejoin": True})
+    assert attacher.ended is not None and attacher.ended.code == "pvserver_lost"
 
 
 def test_prune_keeps_a_pvservers_own_slot(tmp_path: Any) -> None:

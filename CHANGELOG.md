@@ -4,6 +4,15 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
 
 ## Unreleased
 
+- **paraview 3.3.8, a gap in the link to a pvserver is waited out**: when a
+  relay serve's link to a pvserver in a cluster job dropped while the job ran,
+  the view's join through the still-listening forward failed and the view ended
+  as if the pvserver had gone, so the person never saw the run's last frames.
+  A join that fails while the pvserver's address still takes connections now
+  means the link is down, not the pvserver: the node half and the view say
+  ParaView is waiting for the link (`pvserver_link_waiting`), and it joins again
+  with the same scenes, 2 s apart and then up to 30 s, with no limit on tries,
+  until the link is back or the address closes (the serve ended).
 - **paraview 3.3.7, every picture says which frame it shows**: `capture`,
   `export_artifact` and `export_animation` rendered the view's current step, but
   their text never said which one. On a followed series an agent could not tell

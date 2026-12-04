@@ -36,6 +36,24 @@ def _pvserver_listening(port: int) -> bool:
         return probe.connect_ex(("127.0.0.1", port)) == 0
 
 
+#: Said after a failed join while the address still takes connections; the front
+#: reads it (``starting.LINK_WAITING``).
+LINK_WAITING = (
+    "the address still takes connections but nothing answers behind it, "
+    "so ParaView is waiting for the link to the pvserver"
+)
+
+
+def _takes_connections(host: str, port: int) -> bool:
+    """Whether ``host:port`` accepts a connection. Asked only after a join failed,
+    so no pvserver client is taken from a join."""
+    try:
+        with socket.create_connection((host, port), timeout=5):
+            return True
+    except OSError:
+        return False
+
+
 def write_private(path: Path, payload: dict[str, Any]) -> None:
     """Write ``payload`` as JSON readable only by this user."""
     temporary = path.with_suffix(".tmp")
@@ -304,6 +322,10 @@ def main(argv: list[str] | None = None) -> None:
         else:
             reason = "it did not answer, or its ParaView version is not this one"
         if not joined:
+            if _takes_connections(host or "localhost", int(port)):
+                # Something still forwards the address (a relay serve's link), so
+                # the pvserver is not known to have ended: the front joins again.
+                reason += f"; {LINK_WAITING}"
             print(f"pvserver join failed: {args.pvserver}: {reason}", flush=True)
             sys.exit(4)
         session = args.pvserver

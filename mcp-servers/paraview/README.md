@@ -110,7 +110,15 @@ it holds up the node half's own watcher, so a small watchdog process beside the
 node half (any Python, standard library only) watches the same socket. It then
 leaves the note and ends the node half, and the call fails at once with that
 reason. A call that ParaView lets go of when its pvserver closes is refused with
-`pvserver_lost` too, since what it returned is not real. When the node half's
+`pvserver_lost` too, since what it returned is not real. A closed connection
+is not always an ended `pvserver`: the path to it can have a gap (a relay
+serve's link drops while the job runs). The front then joins again with the
+same scenes, and when a join fails while the `pvserver`'s address still takes
+connections, whatever forwards it still runs, so the node half logs that
+ParaView is waiting for the link, the view's status says so
+(`pvserver_link_waiting`), and it keeps joining, 2 s apart and then up to 30 s,
+with no limit on tries, until the link is back or the address closes (the serve
+ended), or the person stops it. When the node half's
 loop is held for a minute, its log shows the stack it waits in, every minute,
 without stopping it. The link to a `pvserver` may be a slow tunnel, so each
 followed step costs few round trips: the server keeps the node half's disk code

@@ -41,6 +41,9 @@ schema-version = 1
 # 3.3.7 says in each capture, figure and animation which time it shows and, for a
 # file series, which frame of how many and its file, and what the follow found
 # on disk and has not read yet.
+# 3.3.8 waits out a gap in the link to a joined pvserver: while its address still
+# takes connections it keeps joining, with no limit on tries, and says it is
+# waiting for the link; it ends only when the address closes.
 # slicer 1.0.0 is a new server: it slices STL, 3MF and STEP models with the
 # PrusaSlicer or OrcaSlicer already installed (never downloaded) and shows the
 # toolpaths layer by layer in an MCP Apps view (ui://slicer/layers).
@@ -170,7 +173,7 @@ node-hardware = "2.3.3"
 ocean = "1.0.0"
 pandas = "2.4.1"
 parallel-sort = "2.3.3"
-paraview = "3.3.7"
+paraview = "3.3.8"
 parquet = "2.3.1"
 pdf = "1.0.0"
 plot = "2.2.8"
