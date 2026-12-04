@@ -4,6 +4,17 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
 
 ## Unreleased
 
+- **paraview 3.3.7, every picture says which frame it shows**: `capture`,
+  `export_artifact` and `export_animation` rendered the view's current step, but
+  their text never said which one. On a followed series an agent could not tell
+  whether a picture was the frame it expected, and ended a live take with "the
+  last live screenshot could not be tied to a specific frame". Each picture's
+  text now states the shown time and step and, for a file series, which frame of
+  how many and its file, as ParaView's reader reports it (`FileNameInfo`), with
+  how many newer steps are read and whether the follow has found files on disk it
+  has not read yet. An animation names its first and last frames. A file
+  holding its own steps (such as a `.pvd`) gives its step; data without time
+  says nothing of time.
 - **paraview 3.3.6, a restarted server starts its own node half behind a new
   fence**: a server launch shared the ParaView node half another launch had
   started, assuming every launch shares loopback. A sandboxed launch has its

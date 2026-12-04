@@ -125,7 +125,8 @@ async def capture(
     height: Annotated[int, Field(ge=64, le=4096)] = 800,
 ) -> list[Any]:
     """A PNG rendered by ParaView at the camera the view last reported. The text
-    says when the frame is blank, so look before describing it."""
+    says when the frame is blank, so look before describing it, and which time,
+    step and file of a series the picture shows."""
     result, _ = await run(ctx, "capture", {"width": width, "height": height})
     chart = result.get("chart")
     return [
@@ -139,6 +140,7 @@ async def capture(
                 else present.camera_text(result["camera"])
             )
             + present.capture_note(result.get("seconds"), result.get("view") or {})
+            + present.frame_text(result.get("frame"))
             + present.drawn_text(result.get("drawn"), result.get("shown"))
         ),
         ImageContent(type="image", data=result["png_base64"], mime_type="image/png"),
@@ -176,6 +178,12 @@ async def export_artifact(
         _text(
             present.blank_warning(result.get("drawn"))
             + f"Wrote {result['path']} ({size} bytes, {width}x{height}) on the ParaView machine."
+            + present.frame_text(result.get("frame"))
+            + (
+                " " + present.time_line(result["frame"])
+                if (result.get("frame") or {}).get("chart")
+                else ""
+            )
         ),
         ImageContent(type="image", data=result["png_base64"], mime_type="image/png"),
     ]

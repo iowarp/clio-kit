@@ -51,6 +51,9 @@ class SceneReading:
     chart_state: Callable[[], dict[str, Any]]
     table_rows: Callable[[], int]
 
+    # From the engine's shown part: what the picture just rendered shows.
+    frame_shown: Callable[[], dict[str, Any]]
+
     def cmd_inspect_selection(
         self, position: list[float] | None = None
     ) -> dict[str, Any]:
@@ -337,6 +340,7 @@ class SceneReading:
             "path": name,
             "camera": self.read_camera(),
             "time": self.time_summary().get("time"),
+            "frame": self.frame_shown(),
             "seconds": seconds,
             "view": dict(scene["view"]),
             "width": width,
@@ -358,12 +362,14 @@ class SceneReading:
             raise CommandError("bad_path", "A figure is written as a .png file.")
         extra = {"TransparentBackground": 1} if transparent else {}
         png = self._render_png(target, width, height, **extra)
+        frame = self.frame_shown()
         return {
             "path": str(target),
             "bytes": len(png),
             "png_base64": base64.b64encode(png).decode("ascii"),
             "width": width,
             "height": height,
+            "frame": frame,
             "drawn": self.drawn(width, height, target, **extra),
         }
 

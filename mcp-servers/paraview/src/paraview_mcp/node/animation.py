@@ -11,7 +11,7 @@ from __future__ import annotations
 import shutil
 import subprocess
 import tempfile
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -33,6 +33,8 @@ class SceneAnimation:
     simple: Any
     view: Any
     root: Any
+    # From the engine's shown part: what the picture just rendered shows.
+    frame_shown: Callable[[], dict[str, Any]]
 
     # Provided by the engine.
     def require_scene(self) -> dict[str, Any]:
@@ -103,12 +105,17 @@ class SceneAnimation:
             shown.FontSize = 22
         count = last - first + 1
         rendered = False
+        ends: dict[str, Any] = {}
         try:
             for frame, index in enumerate(range(first, last + 1)):
                 if stamp is not None and labels is not None:
                     stamp.Text = str(labels[index])
                 self.view.ViewTime = steps[index]
                 self.screenshot(frames / f"f_{frame:05d}.png", width, height)
+                if index in (first, last):
+                    ends["first_frame" if index == first else "last_frame"] = (
+                        self.frame_shown()
+                    )
                 yield frame + 1, count
             rendered = True
         finally:
@@ -129,6 +136,7 @@ class SceneAnimation:
             "width": width,
             "height": height,
             "steps": [first, last],
+            **ends,
             "size_bytes": Path(encoded["path"]).stat().st_size,
         }
 

@@ -27,6 +27,7 @@ from .opening import SceneOpening
 from .pool import Readers
 from .reading import SceneReading
 from .scripts import SceneScripts
+from .shown import SceneShown
 from .sources import SourceGrowth
 from .sources import set_property as _set_property
 
@@ -68,6 +69,7 @@ class Engine(
     SourceGrowth,
     SceneOpening,
     SceneChart,
+    SceneShown,
 ):
     """Holds the render view (or, for a table, the chart view), the live scene and
     the proxies that show it."""
