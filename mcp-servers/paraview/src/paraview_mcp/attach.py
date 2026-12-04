@@ -87,6 +87,7 @@ class Attacher(NodePreparing):
         self.local_for: dict[int, int] = {}
         #: The token and port a node half started in place of a gone one keeps.
         self._reuse: dict[str, Any] | None = None
+        self._rejoining = False
         #: While a gone node half is started again: its tries and what they said.
         self.relaunch: dict[str, Any] | None = None
         #: Set by the person to stop starting a gone node half again.
@@ -427,6 +428,7 @@ class Attacher(NodePreparing):
         if old is not None:
             self._reuse = {"token": old.token, "port": int(old.node.get("port") or 0)}
         self._drop()
+        self._rejoining = True
         try:
             link = self._attach(opening=True)
         except ParaViewError as exc:
@@ -442,6 +444,8 @@ class Attacher(NodePreparing):
                     f"ended. {exc.message}",
                 ) from exc
             raise
+        finally:
+            self._rejoining = False
         self.link = link
         self.had_link = True
         self._start_heartbeat()

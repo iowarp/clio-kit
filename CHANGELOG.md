@@ -4,6 +4,18 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
 
 ## Unreleased
 
+- **paraview 3.3.3, quick calls during page renders, and reopens that say a
+  relay forward moved**: a page's picture asks (on mount, resize, a stale
+  image, an app update) each ran a full remote render back to back while the
+  node's loop was held, so over a relay forward a `scene_state` waited 98 s
+  behind pictures no page still needed. Asks are now noted and one picture per
+  view is drawn, the newest, after waiting calls have started; pictures and
+  background stages (follow, catch-up) leave the loop free after each other so
+  health checks and calls get in between. A first join of a pvserver no longer
+  retries a refused address for 60 s: a reopen that replays a saved address
+  after a relay agent restart (the forward's local port changed) fails in
+  seconds and says to pass the serve's current address. A dropped link's
+  rejoin still retries.
 - **paraview 3.3.2, slow renders no longer stall tool calls or live series**:
   a viewer page whose picture had not counted as shown asked the node for a
   full fresh render every 1 to 8 s, whether or not its last ask had been
