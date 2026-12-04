@@ -72,7 +72,7 @@ VIEW_STATE = [
 
 mcp: FastMCP = FastMCP(
     "paraview",
-    version="3.3.3",  # keep equal to mcp-server-versions.toml and SERVER_VERSION
+    version="3.3.4",  # keep equal to mcp-server-versions.toml and SERVER_VERSION
     instructions=(
         "Open, look at and measure 3D scientific data in ParaView, on this machine "
         "or on another one over SSH, and show it to the person in a live view. "
@@ -467,12 +467,19 @@ async def open_view(
     key = _key(pvserver)
     held = _scene_keys.get(scene or "")
     if held is not None and held != key:
-        where = f"pvserver={held}" if held else "no pvserver"
-        raise ToolError(
-            f"Scene {scene} is open {_where_for(held)}; call open_view with {where} "
-            "to show it again, since a call opens where its own pvserver says. "
-            "[scene_elsewhere]"
-        )
+        # A scene stays with the node half that shows it. Once that node half has
+        # ended (its pvserver's forward moved, say), the scene opens where this call
+        # says, and is restored there from its saved state.
+        found = _attachers.get(held)
+        if found is not None and not await asyncio.to_thread(found.let_go, scene or ""):
+            where = f"pvserver={held}" if held else "no pvserver"
+            raise ToolError(
+                f"Scene {scene} is open {_where_for(held)}, and ParaView there still "
+                f"shows it; call open_view with {where} "
+                "to show it again, since a call opens where its own pvserver says. "
+                "[scene_elsewhere]"
+            )
+        _scene_keys.pop(scene or "", None)
     chosen = attacher(key)
     summary, link = await run(
         ctx,
