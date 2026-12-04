@@ -233,6 +233,10 @@ def test_the_descriptor_model_takes_every_field_of_the_vendored_schema() -> None
             a for a in getattr(model, "__args__", (model,)) if a is not type(None)
         ).model_fields
         assert set(nested) <= set(part_fields), part
+    from paraview_mcp.descriptor import Geometry
+
+    item = vendored["properties"]["geometry"]["items"]["properties"]
+    assert set(item) <= set(Geometry.model_fields)
     for example in vendored.get("examples") or []:
         view = ViewDescriptor.model_validate(example)
         assert view.path == example["path"]
@@ -242,6 +246,9 @@ def test_the_descriptor_model_takes_every_field_of_the_vendored_schema() -> None
             assert extras["follow"] == example["follow"]
         if "display" in example:
             assert extras["display"] == example["display"]
+        for kept, given in zip(extras.get("geometry", []), example.get("geometry", [])):
+            assert kept == {"visible": True, **given}
+    assert any("geometry" in e for e in vendored.get("examples") or [])
     # Only the path is required, so a host that knows nothing else can open data.
     assert ViewDescriptor.model_validate({"path": "/x.vti"}).extras() is None
 

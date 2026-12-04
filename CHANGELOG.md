@@ -4,6 +4,19 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
 
 ## Unreleased
 
+- **paraview 3.3.1, view descriptors with `geometry`**: the vendored
+  `clio.view-descriptor.v1` schema is clio-jarvis's at da4a68a5 (SHA-256
+  d48f3b4b…0829), the copy clio-relay 2.0.0a101 checks served descriptors
+  against, so a descriptor relay passes on with a `geometry` list (surface
+  files such as a body's STL, each with an optional label and `visible`) is one
+  `open_view` documents and takes: each surface opens beside the data as its own
+  scene object, hidden when `visible` is false, and one ParaView cannot read is
+  named in the dataset's note. The schema's bytes are now checked against that
+  SHA-256 when loaded. A live view whose connector is cleared or pointed
+  elsewhere now ends with that reason instead of staying on "Reconnecting", and
+  it keeps checking after a status call fails. The node folder is keyed by
+  version, so ParaView machines prepare a new one on first use.
+
 - **MCP servers start with one OpenBLAS thread**: `clio-kit mcp-server` sets
   `OPENBLAS_NUM_THREADS=1` for the server unless you set it yourself. OpenBLAS
   commits 32 MB per worker thread when numpy loads, one per extra logical CPU,

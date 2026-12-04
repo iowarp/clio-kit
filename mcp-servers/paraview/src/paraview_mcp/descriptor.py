@@ -1,18 +1,18 @@
 """The view descriptor: how ParaView opens one output, and whether it is still growing.
 
-The schema is CLIO's view descriptor v1, vendored unchanged in
-``schemas/view-descriptor.v1.json`` from iowarp/clio-jarvis
-(``schemas/view-descriptor.v1.json`` at a6aba08, sha256 8773b9ed...c1b076). A
-simulation package reports one per output; any MCP host may pass one to
-``open_view``. The model below takes every field of v1 and is lenient where the
+The schema is CLIO's view descriptor v1, vendored byte for byte in
+``schemas/view-descriptor.v1.json`` from iowarp/clio-jarvis (``SOURCE``), the same
+copy clio-relay's serve checks descriptors against, so a descriptor relay passes
+on is one ``open_view`` takes. A simulation package reports one per output; any
+MCP host may pass one to ``open_view``. The model below takes every field of v1,
+``geometry`` (surfaces drawn with the data) included, and is lenient where the
 schema is strict: only ``path`` is required and unknown fields are ignored, so a
 host that knows only the path, or a later schema version, still opens the data.
-It also takes ``geometry``, surfaces drawn with the data, which v1 does not have
-yet; a descriptor without it opens as before.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 from importlib import resources
 from typing import Annotated, Any, Literal
@@ -21,16 +21,27 @@ from pydantic import BaseModel, ConfigDict, Field
 
 SCHEMA_ID = "clio.view-descriptor.v1"
 SCHEMA_FILE = "view-descriptor.v1.json"
+SOURCE = {
+    "repository": "iowarp/clio-jarvis",
+    "path": "schemas/view-descriptor.v1.json",
+    "commit": "da4a68a5",
+    "release": "develop (adds the optional geometry list)",
+    "sha256": "d48f3b4bf05ddf086cf2f74a519213237462623799a698a1ddafb0e7a89f0829",
+}
 
 
 def schema() -> dict[str, Any]:
-    """The vendored JSON Schema."""
-    text = (
+    """The vendored JSON Schema, after checking it is the bytes ``SOURCE`` names."""
+    data = (
         resources.files("paraview_mcp")
         .joinpath("schemas", SCHEMA_FILE)
-        .read_text(encoding="utf-8")
+        .read_bytes()
+        .replace(b"\r\n", b"\n")
     )
-    loaded: dict[str, Any] = json.loads(text)
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != SOURCE["sha256"]:
+        raise RuntimeError(f"the vendored view descriptor schema changed: {digest}")
+    loaded: dict[str, Any] = json.loads(data)
     return loaded
 
 
@@ -103,7 +114,11 @@ class Geometry(_Part):
         str | None, Field(description="Its name in the scene, such as body.")
     ] = None
     visible: Annotated[
-        bool, Field(description="Show it when the view opens; else it opens hidden.")
+        bool,
+        Field(
+            description="Whether the first view shows it; else it opens hidden, a "
+            "scene object a script can show."
+        ),
     ] = True
 
 
