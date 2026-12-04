@@ -38,7 +38,7 @@ these from the values the person (or the agent) gives:
 | `PARAVIEW_VIA` | A jump host, used when `~/.ssh/config` gives the host no `ProxyJump` |
 | `PARAVIEW_PREPARE` | A shell line run first, for example `module load paraview`, so that `pvpython` is on the PATH |
 | `PARAVIEW_PVSERVER` | A running `pvserver` to join, as `host:port` from where the node half runs, for example a relay's local port for a `pvserver` in a cluster job. Empty: join one on port 11111 of that machine if it listens |
-| `PARAVIEW_VERSION` | The ParaView version the node half must run, for example `5.13.1` to match that `pvserver`. Empty: any `pvpython` found, else the newest build clio-kit fetches for this machine |
+| `PARAVIEW_VERSION` | The ParaView version the node half must run, for example `5.13.1` to match that `pvserver`; any build of its series (5.13) joins it, and clio-kit fetches the series' newest. Empty: any `pvpython` found, else the newest build clio-kit fetches for this machine |
 
 `ssh ares; ssh ares-compute-08` is the address `ares-compute-08` via `ares`.
 The front runs the system `ssh` with `BatchMode=yes` and your own keys, agent
@@ -194,9 +194,12 @@ change restarts the front, so a fetch survives it: the bytes kept in
 holding a lock file it keeps fresh, any other front follows its progress
 instead of starting again. Set `PARAVIEW_VERSION` as soon as the server's
 version is known, before its job runs, so the client is here when the job
-serves. Pinned builds, all 5.13.1: Windows x86-64 (zip), Linux x86-64
-(tar.gz) and macOS arm64 and x86-64 (dmg, mounted with the system's `hdiutil`
-and its app copied out). Kitware publishes no 5.13.1 for Linux arm64. On Windows
+serves. Pinned builds, 5.13.3 (fetched) and 5.13.1 (kept for machines that
+hold it): Windows x86-64 (zip), Linux x86-64 (tar.gz) and macOS arm64 and
+x86-64 (dmg, mounted with the system's `hdiutil` and its app copied out). A
+client joins any pvserver of its series, since ParaView's handshake names only
+major.minor, so 5.13.3 joins a 5.13.1 pvserver. Kitware publishes no 5.13
+build for Linux arm64. On Windows
 the node half runs natively, without
 `ssh` or a shell; delete the cache folder to remove the fetched client.
 

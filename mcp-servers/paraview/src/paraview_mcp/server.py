@@ -72,7 +72,7 @@ VIEW_STATE = [
 
 mcp: FastMCP = FastMCP(
     "paraview",
-    version="3.3.4",  # keep equal to mcp-server-versions.toml and SERVER_VERSION
+    version="3.3.5",  # keep equal to mcp-server-versions.toml and SERVER_VERSION
     instructions=(
         "Open, look at and measure 3D scientific data in ParaView, on this machine "
         "or on another one over SSH, and show it to the person in a live view. "
@@ -722,9 +722,12 @@ def _warm_client() -> None:
         want = None if found or settings.pvserver else client.choose()
         if not want:
             return
-    if client.installed(want):
+    if found and client.series(native.version_of(found)) == client.series(want):
         return
-    if found and native.version_of(found) == want:
+    # The newest build of the series: an older one fetched here keeps serving
+    # until it is in, and later attaches move to it.
+    want = client.newest_of(want)
+    if client.installed(want):
         return
     try:
         client.start(want)

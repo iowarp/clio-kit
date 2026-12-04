@@ -4,6 +4,16 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
 
 ## Unreleased
 
+- **paraview 3.3.5, the fetched ParaView client is 5.13.3**: clio-kit fetches
+  Kitware's ParaView 5.13.3, the newest 5.13 build, where it fetched 5.13.1. A
+  client joins any pvserver of its own series (ParaView's handshake names only
+  major.minor), so `PARAVIEW_VERSION=5.13.1` is met by 5.13.3 and a site's
+  5.13.1 pvservers keep working. A machine that already holds 5.13.1 keeps
+  using it while 5.13.3 is fetched in the background, then moves to it; a
+  `pvpython` of the series on `PATH` is still used as it is. On Windows the
+  build unpacks through extended-length paths, so a cache folder of ordinary
+  length no longer passes `MAX_PATH` and stalls the fetch.
+
 - **paraview 3.3.4, a scene reopens on its pvserver's new address**: the server
   kept each scene bound to the pvserver it first opened on for the life of the
   process, so after a relay agent restart moved the serve's forward to a new
@@ -42,7 +52,7 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
 
 - **paraview 3.3.1, view descriptors with `geometry`**: the vendored
   `clio.view-descriptor.v1` schema is clio-jarvis's at da4a68a5 (SHA-256
-  d48f3b4b…0829), the copy clio-relay 2.0.0a101 checks served descriptors
+  d48f3b4bâ€¦0829), the copy clio-relay 2.0.0a101 checks served descriptors
   against, so a descriptor relay passes on with a `geometry` list (surface
   files such as a body's STL, each with an optional label and `visible`) is one
   `open_view` documents and takes: each surface opens beside the data as its own
@@ -376,7 +386,7 @@ I/O profiler) to a target application using jarvis-cd's own directional
 `interceptors` mechanism: the target names its interceptor, recognition is
 by package type rather than name or position, and the interceptor's
 environment injection follows jarvis-cd's real lifecycle. This also fixes a
-real ordering defect — the kit previously called `configure()` eagerly,
+real ordering defect â€” the kit previously called `configure()` eagerly,
 while jarvis-cd's lifecycle only calls `modify_env()`, so interceptor
 environments never reached the launched processes.
 
@@ -412,7 +422,7 @@ enum gains `frame` (for scientific output files like `.h5`, `.dcd`, `.vtk`,
 trajectory/checkpoint frames) alongside the execution-output declarations
 above. No tool is renamed, removed, or gains a required field. Every prior
 contract revision (down to `clio-kit-jarvis-user-v3`) remains loadable by
-exact identifier — nothing already deployed is invalidated by this bump.
+exact identifier â€” nothing already deployed is invalidated by this bump.
 
 This release also closes a gap where a kit build could be asked to load the
 `clio-kit-jarvis-user-v3.7` contract family and not recognize it. The kit now

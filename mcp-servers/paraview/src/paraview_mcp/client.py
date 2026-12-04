@@ -48,8 +48,34 @@ class Build:
 
 
 #: Kitware's builds, by version and machine. Kitware publishes no checksums, so
-#: each is pinned from its download. Kitware has no 5.13.1 for linux-aarch64.
+#: each is pinned from its download. Kitware has no 5.13 build for linux-aarch64.
+#: 5.13.3 is the newest of the 5.13 series and the one fetched; 5.13.1 stays
+#: pinned for machines that already hold it.
 BUILDS: dict[tuple[str, str], Build] = {
+    ("5.13.3", "windows-x86_64"): Build(
+        "https://www.paraview.org/files/v5.13/"
+        "ParaView-5.13.3-Windows-Python3.10-msvc2017-AMD64.zip",
+        "96ebae741f19dfb2b6c23053f388ae747474181ae42715110904e3ddd1267688",
+        1132784033,
+    ),
+    ("5.13.3", "linux-x86_64"): Build(
+        "https://www.paraview.org/files/v5.13/"
+        "ParaView-5.13.3-MPI-Linux-Python3.10-x86_64.tar.gz",
+        "2fd7cb3e1155576e3ed56a4a238bdf1b523b7e85611b90f4437c66fb2908ddc8",
+        688574225,
+    ),
+    ("5.13.3", "darwin-aarch64"): Build(
+        "https://www.paraview.org/files/v5.13/"
+        "ParaView-5.13.3-MPI-OSX11.0-Python3.10-arm64.dmg",
+        "d37e9d7e83733b8881d63a260b2252800afff167cd37f7297c3f0c06e06b94cb",
+        419597965,
+    ),
+    ("5.13.3", "darwin-x86_64"): Build(
+        "https://www.paraview.org/files/v5.13/"
+        "ParaView-5.13.3-MPI-OSX10.15-Python3.10-x86_64.dmg",
+        "edb08077d8032a106cc32ad7ef6e1fb3440a9be93c39c212975b3d44fae1bd72",
+        471635449,
+    ),
     ("5.13.1", "windows-x86_64"): Build(
         "https://www.paraview.org/files/v5.13/"
         "ParaView-5.13.1-Windows-Python3.10-msvc2017-AMD64.zip",
@@ -101,6 +127,22 @@ def cache_root() -> Path:
     return Path(base) / "paraview-client"
 
 
+def _long(path: Path) -> Path:
+    """``path`` in Windows' extended-length form, which has no 260-character limit.
+
+    ParaView's Windows archive nests files more than 160 characters deep, so
+    unpacking under a cache folder of ordinary length goes past ``MAX_PATH``.
+    """
+    if os.name != "nt":
+        return path
+    text = str(path.resolve())
+    if text.startswith("\\\\?\\"):
+        return path
+    if text.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + text[2:])
+    return Path("\\\\?\\" + text)
+
+
 def _pvpython_in(folder: Path) -> Path | None:
     name = "pvpython.exe" if os.name == "nt" else "pvpython"
     found = (
@@ -118,6 +160,38 @@ def installed(version: str) -> str | None:
         return None
     found = _pvpython_in(folder)
     return str(found) if found else None
+
+
+def series(version: str) -> str:
+    """The ParaView series of ``version``: ``5.13`` for ``5.13.1``. A client joins
+    a pvserver of its own series: ParaView's handshake names only major.minor."""
+    return ".".join(version.split(".")[:2])
+
+
+def _fetched() -> list[str]:
+    """The versions fetched here, newest first."""
+    try:
+        names = [d.name for d in cache_root().iterdir() if (d / "READY").is_file()]
+    except OSError:
+        return []
+    return sorted(names, key=_order, reverse=True)
+
+
+def installed_of(version: str) -> tuple[str, str] | None:
+    """The newest fetched ParaView of ``version``'s series here, as (version,
+    pvpython); None when none is."""
+    for have in _fetched():
+        if series(have) == series(version):
+            found = installed(have)
+            if found:
+                return have, found
+    return None
+
+
+def newest_of(version: str) -> str:
+    """The newest build of ``version``'s series clio-kit fetches for this machine,
+    else ``version`` itself."""
+    return next((v for v in fetchable() if series(v) == series(version)), version)
 
 
 class Fetch:
@@ -343,7 +417,7 @@ class Fetch:
 
     def _fetch(self, root: Path) -> None:
         archive = root / f"{self.version}.{self.build.kind}"
-        building = root / f"{self.version}.extracting"
+        building = _long(root / f"{self.version}.extracting")
         if installed(self.version):
             self.pvpython = installed(self.version)
             return
@@ -355,7 +429,7 @@ class Fetch:
             self.phase = "unpacking"
             shutil.rmtree(building, ignore_errors=True)
             self._unpack(archive, building)
-            folder = root / self.version
+            folder = _long(root / self.version)
             shutil.rmtree(folder, ignore_errors=True)
             building.rename(folder)
             (folder / "READY").write_text(self.build.sha256, "utf-8")
@@ -495,14 +569,21 @@ def _chosen_file() -> Path:
 
 def chosen() -> str | None:
     """The version an earlier attach chose for this machine when none was set, while
-    it can still be had: later attaches keep it rather than change ParaView."""
+    its series can still be had: later attaches keep the series rather than change
+    ParaView. Within it they take the newest build fetched here, else the newest
+    clio-kit fetches, so a machine moves to a newer build of its series once that
+    is here (the front fetches it in the background) without waiting for it."""
     try:
         version = _chosen_file().read_text("utf-8").strip()
     except OSError:
         return None
-    if version and (installed(version) or (version, machine()) in BUILDS):
-        return version
-    return None
+    if not version:
+        return None
+    have = installed_of(version)
+    if have:
+        return have[0]
+    newest = newest_of(version)
+    return newest if (newest, machine()) in BUILDS else None
 
 
 def choose() -> str | None:

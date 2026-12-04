@@ -314,7 +314,8 @@ class Attacher(NodePreparing):
         }
         if self.settings.version:
             out["paraview_version"] = self.settings.version
-            out["paraview_client"] = client.installed(self.settings.version)
+            fetched = client.installed_of(self.settings.version)
+            out["paraview_client"] = fetched[1] if fetched else None
         if link is not None:
             out.update(
                 folder=link.folder,
@@ -627,12 +628,14 @@ class Attacher(NodePreparing):
             raise no_paraview(transport.where, detail, remote=transport.remote)
         if env is None or env.get("pvpython") != pvpython:
             env = self._interrogate(transport, pvpython)
-        if settings.version and env.get("paraview") != settings.version:
+        if settings.version and client.series(
+            str(env.get("paraview") or "")
+        ) != client.series(settings.version):
             raise ParaViewError(
                 "paraview_version_mismatch",
                 f"The ParaView {transport.where} is {env.get('paraview')}, and "
                 f"{settings.version} is wanted: a ParaView joins only a server of its "
-                "own version.",
+                f"own series ({client.series(settings.version)}).",
             )
         # A prepare line can bring its own GL libraries, so the probe result is
         # kept per prepare line.
