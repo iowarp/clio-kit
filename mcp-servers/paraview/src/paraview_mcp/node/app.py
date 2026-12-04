@@ -31,6 +31,7 @@ from .turns import (
     PAGE_FRESH,
     PAGE_QUIET,
     SCENE_WAIT,
+    STAGE_BREAK,
     Shared,
 )
 from .workbench import Workbench
@@ -548,9 +549,16 @@ class NodeApp(CommandRoutes, GrowthWork):
         self.server.state.clio_bridge = self.bridge()
         self._update_view()  # the browser's one legend follows the selection
 
-    def _ui_redraw(self, width: Any = 0, height: Any = 0, fresh: Any = False) -> None:
+    async def _ui_redraw(
+        self, width: Any = 0, height: Any = 0, fresh: Any = False
+    ) -> None:
         # Local mode draws in the browser; remote mode needs ParaView to render again,
         # at the asking page's size, from a stream a page that went may have left stuck.
+        # The node reads a page's messages one after another, and one that is already
+        # in is read without the loop going round: queued asks, each a full render,
+        # held it until all were drawn, and health, commands and the follow waited
+        # behind them. Each ask leaves the loop free first.
+        await asyncio.sleep(STAGE_BREAK)
         if self.lost:
             return
         if self.view is not None and self.server.state.viewMode == "remote":

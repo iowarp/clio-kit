@@ -4,6 +4,20 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
 
 ## Unreleased
 
+- **paraview 3.3.2, slow renders no longer stall tool calls or live series**:
+  a viewer page whose picture had not counted as shown asked the node for a
+  full fresh render every 1 to 8 s, whether or not its last ask had been
+  answered. When one remote render took that long or longer, as over a relay
+  forward, the asks queued in the page's connection and ran back to back
+  without the node's event loop yielding, so `open_view`, `scene_state`,
+  health checks and the growth watcher waited behind them: a series opened at
+  its first frame never moved to the frames written after it, and a reopen sat
+  unanswered for minutes. A page now asks again only after its last ask is
+  answered, gives up after four answered asks per size (with a console
+  warning), and each ask yields to waiting calls before it renders. A growth
+  check interrupted before its re-read no longer marks the new files as read,
+  so the next check picks them up.
+
 - **paraview 3.3.1, view descriptors with `geometry`**: the vendored
   `clio.view-descriptor.v1` schema is clio-jarvis's at da4a68a5 (SHA-256
   d48f3b4b…0829), the copy clio-relay 2.0.0a101 checks served descriptors

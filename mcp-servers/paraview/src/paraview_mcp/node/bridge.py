@@ -101,31 +101,52 @@ BRIDGE_JS = r"""
     // page of the view, and a page that went mid-drag or at another size leaves that
     // shared state behind, so the ask carries this page's size and says whether it has
     // a picture yet. Until a full-size picture shows, it asks again, backing off.
+    // Each ask waits for the node's answer before the next goes: a fresh picture is
+    // a full render, seconds over a slow link, and the node takes a page's asks one
+    // after another. Asks sent on a timer queued faster than they were drawn, and the
+    // queue held the node: its health, commands and follow went unanswered for
+    // minutes. A page whose answered asks at one size still show no full-size picture
+    // stops asking (ASK_TRIES) until its size, visibility or mode changes.
+    var ASK_TRIES = 4;
     var drawnAt = '';
     var shown = false;
     var redraw = null;
     var again = null;
     var tries = 0;
+    var asking = false;
+    var wanted = false;
     function boxSize() {
       var box = document.querySelector('.clio-view');
       var r = box ? box.getBoundingClientRect() : null;
       return r ? [Math.round(r.width), Math.round(r.height)] : [0, 0];
     }
+    function answered() {
+      asking = false;
+      if (wanted) { send(); return; }
+      if (shown) return;
+      tries += 1;
+      if (tries >= ASK_TRIES) {
+        console.warn('clio: no full-size picture showed after ' + tries + ' answered redraws');
+        return;
+      }
+      again = setTimeout(function () { if (!shown) send(); }, Math.min(8000, 1000 * 2 ** (tries - 1)));
+    }
     function send() {
+      if (asking) { wanted = true; return; }
+      wanted = false;
+      clearTimeout(again);
       var size = boxSize();
       if (size[0] < 10 || size[1] < 10 || document.hidden) return;
       if (trame.state.get && trame.state.get('viewMode') !== 'remote') return;
       if (trame.state.get && trame.state.get('clio_lost')) return;
-      trame.trigger('clio_redraw', [size[0], size[1], !shown]);
-      clearTimeout(again);
-      again = setTimeout(function () {
-        if (shown) return;
-        tries += 1;
-        send();
-      }, Math.min(8000, 1000 * 2 ** tries));
+      asking = true;
+      Promise.resolve()
+        .then(function () { return trame.trigger('clio_redraw', [size[0], size[1], !shown]); })
+        .then(answered, answered);
     }
     function ask() {
       clearTimeout(redraw);
+      clearTimeout(again);
       shown = false;
       tries = 0;
       redraw = setTimeout(send, 300);
