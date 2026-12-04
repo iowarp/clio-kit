@@ -105,6 +105,7 @@ echo "CLIO_PVPYTHON=$(command -v pvpython 2>/dev/null || true)"
 # A node half answers only inside its own network namespace, as sandboxed servers have.
 NS=$(readlink /proc/self/ns/net 2>/dev/null | tr -cd 0-9)
 echo "CLIO_NS=$NS"
+echo "CLIO_FENCE=${{NS:+net:$NS}}"
 if [ -n "$NS" ]; then
   [ -f "$D/{base}-$NS.json" ] && echo "CLIO_OWNNODE=$(cat "$D/{base}-$NS.json")"
   if [ -f "$D/{base}.lock" ] && command -v flock >/dev/null 2>&1; then
@@ -120,11 +121,12 @@ def node_slot(
 ) -> tuple[str, dict[str, Any] | None]:
     """The record name this front uses, and the node half it names, if any.
 
-    A node half answers only inside its own network namespace, and its pid
-    means nothing outside its pid namespace. A host that confines each server
-    it launches in fresh namespaces can leave a node half another server
-    started holding the folder. That one is never linked to or stopped: this
-    front runs its own beside it, under ``<base>-<namespace>``.
+    A node half answers only behind its own fence (a network namespace, or a
+    Windows AppContainer), and its pid means nothing outside its pid namespace.
+    A host that confines each server it launches behind a fresh fence can leave a
+    node half another server started holding the folder. That one is never linked
+    to or stopped: this front runs its own beside it, under ``<base>-<namespace>``.
+    Where launches share the host's loopback (macOS, say) the one record is shared.
     """
     node = json.loads(marks["NODE"]) if marks.get("NODE") else None
     ns = marks.get("NS", "")
@@ -133,12 +135,23 @@ def node_slot(
     if marks.get("OWNNODE"):
         return f"{base}-{ns}", json.loads(marks["OWNNODE"])
     held = marks.get("LOCKED") == "1"
-    theirs = node is not None and str(node.get("net") or ns) != ns
+    ours = marks.get("FENCE", f"net:{ns}")
+    behind = None if node is None else fence_of(node)
+    theirs = behind is not None and behind != ours
     if theirs and not held:
         return base, None
     if theirs or (node is None and held):
         return f"{base}-{ns}", None
     return base, node
+
+
+def fence_of(node: dict[str, Any]) -> str | None:
+    """The fence a node half's record names, or None for a record from before
+    records named it that does not name its network namespace either."""
+    if "fence" in node:
+        return str(node["fence"] or "")
+    net = str(node.get("net") or "")
+    return f"net:{net}" if net else None
 
 
 PYINFO = (

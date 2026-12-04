@@ -31,16 +31,29 @@ class LinkError(Exception):
 
     ``busy`` is true when the node half took the request but did not answer in time:
     it is alive and holding its loop (a long software render does), not gone.
+    ``unreachable`` is true when the connection itself was never answered: the port
+    is behind a fence this process cannot cross (another sandbox's loopback drops
+    its connections), so nothing there can be waited for.
     """
 
-    def __init__(self, message: str, busy: bool = False) -> None:
+    def __init__(
+        self, message: str, busy: bool = False, unreachable: bool = False
+    ) -> None:
         super().__init__(message)
         self.busy = busy
+        self.unreachable = unreachable
 
 
-def _timed_out(exc: BaseException) -> bool:
-    reason = exc.reason if isinstance(exc, urllib.error.URLError) else exc
-    return isinstance(reason, TimeoutError)
+def _phase(exc: BaseException) -> tuple[bool, bool]:
+    """Whether a failed request found the node busy, or could not reach it.
+
+    urllib wraps what fails while connecting and sending in ``URLError``; a
+    timeout reading the answer comes bare. Only that one means the node half took
+    the request and holds its loop. A connect that times out never reached it.
+    """
+    if isinstance(exc, urllib.error.URLError):
+        return False, isinstance(exc.reason, TimeoutError)
+    return isinstance(exc, TimeoutError), False
 
 
 class NodeClient:
@@ -79,7 +92,8 @@ class NodeClient:
                 str(error.get("message") or f"The node half answered {exc.code}."),
             ) from exc
         except (urllib.error.URLError, OSError, ValueError) as exc:
-            raise LinkError(str(exc), busy=_timed_out(exc)) from exc
+            busy, unreachable = _phase(exc)
+            raise LinkError(str(exc), busy=busy, unreachable=unreachable) from exc
 
     def health(self) -> dict[str, Any]:
         return dict(self._request("GET", "/clio/health", timeout=10.0))

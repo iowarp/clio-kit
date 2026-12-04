@@ -34,6 +34,10 @@ schema-version = 1
 # 3.3.5 fetches ParaView 5.13.3, the newest 5.13 build, and joins any pvserver
 # of the 5.13 series with it; a machine that holds 5.13.1 keeps it until 5.13.3
 # is fetched in the background.
+# 3.3.6 shares a node half only between launches behind one network fence (a
+# Windows AppContainer or a Linux namespace, recorded in node.json), and reads a
+# link whose connection was dropped as unreachable, not busy: a front that
+# cannot reach the node half runs its own beside it and restores the scene.
 # slicer 1.0.0 is a new server: it slices STL, 3MF and STEP models with the
 # PrusaSlicer or OrcaSlicer already installed (never downloaded) and shows the
 # toolpaths layer by layer in an MCP Apps view (ui://slicer/layers).
@@ -163,7 +167,7 @@ node-hardware = "2.3.3"
 ocean = "1.0.0"
 pandas = "2.4.1"
 parallel-sort = "2.3.3"
-paraview = "3.3.5"
+paraview = "3.3.6"
 parquet = "2.3.1"
 pdf = "1.0.0"
 plot = "2.2.8"

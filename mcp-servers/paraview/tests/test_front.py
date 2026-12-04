@@ -270,6 +270,29 @@ def test_node_slot_leaves_another_namespaces_node_half_alone() -> None:
     ) == ("node-11", {"pid": 7, "net": "11"})
 
 
+def test_node_slot_shares_a_node_half_only_behind_one_fence() -> None:
+    # Windows: each front's NS is its own, and the fence names its AppContainer.
+    a = '{"pid": 7, "net": "", "fence": "ac:S-1-15-2-1"}'
+    marks = {"NS": "w9", "NODE": a, "LOCKED": "1"}
+    assert attach.node_slot({**marks, "FENCE": "ac:S-1-15-2-1"})[0] == "node"
+    assert attach.node_slot({**marks, "FENCE": "ac:S-1-15-2-2"}) == ("node-w9", None)
+    # No AppContainer on either side: the host's loopback is shared.
+    plain = '{"pid": 7, "net": "", "fence": ""}'
+    assert attach.node_slot({"NS": "w9", "NODE": plain, "FENCE": ""})[0] == "node"
+
+
+def test_link_error_tells_busy_from_unreachable() -> None:
+    import urllib.error
+
+    from paraview_mcp.link import _phase
+
+    # The answer did not come: the node half took the request and holds its loop.
+    assert _phase(TimeoutError("timed out")) == (True, False)
+    # The connect was dropped (another sandbox's loopback): nothing to wait for.
+    assert _phase(urllib.error.URLError(TimeoutError("timed out"))) == (False, True)
+    assert _phase(urllib.error.URLError(ConnectionRefusedError())) == (False, False)
+
+
 def test_native_stop_asks_a_node_half_it_cannot_signal(tmp_path: Path) -> None:
     from paraview_mcp import native
     from paraview_mcp.node.main import _try_lock

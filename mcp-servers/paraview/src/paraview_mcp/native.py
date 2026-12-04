@@ -77,6 +77,8 @@ def probe(folder: str, base: str = "node") -> dict[str, str]:
     starts in its own sandbox, from which another sandbox's node half cannot be
     signalled. Each front's ``NS`` is therefore its own, so ``node_slot`` runs
     it beside a node half whose record has gone while its lock is still held.
+    ``FENCE`` names the AppContainer it runs in, if any: a node half in another
+    one cannot be reached, so it is never shared.
     """
     root = Path(folder)
     root.mkdir(parents=True, exist_ok=True)
@@ -91,11 +93,14 @@ def probe(folder: str, base: str = "node") -> dict[str, str]:
         )
         if older:
             shutil.copytree(older[0], scenes)
+    from .node.main import fence
+
     own = own_slot(base)
     marks = {
         "DIR": str(root),
         "PVPYTHON": shutil.which("pvpython") or "",
         "NS": own.removeprefix(f"{base}-"),
+        "FENCE": fence(),
         "LOCKED": "0" if lock_free(folder, base) else "1",
     }
     for key, name in (

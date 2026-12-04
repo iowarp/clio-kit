@@ -55,6 +55,91 @@ def network_namespace() -> str:
     return "".join(ch for ch in link if ch.isdigit())
 
 
+def _app_container() -> str:
+    """This process's AppContainer SID on Windows, else empty.
+
+    A host may start each server it launches in a new AppContainer. Its loopback
+    is its own: a connection to a port another AppContainer listens on is dropped.
+    """
+    if sys.platform != "win32":
+        return ""
+    import ctypes
+    from ctypes import wintypes
+
+    advapi = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel.GetCurrentProcess.restype = wintypes.HANDLE
+    advapi.OpenProcessToken.argtypes = [
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    ]
+    advapi.GetTokenInformation.argtypes = [
+        wintypes.HANDLE,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    ]
+    advapi.ConvertSidToStringSidW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(wintypes.LPWSTR),
+    ]
+    kernel.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    token_query, is_app_container, app_container_sid = 0x0008, 29, 31
+    token = wintypes.HANDLE()
+    if not advapi.OpenProcessToken(
+        kernel.GetCurrentProcess(), token_query, ctypes.byref(token)
+    ):
+        return ""
+    try:
+        flag, size = wintypes.DWORD(), wintypes.DWORD()
+        if not advapi.GetTokenInformation(
+            token, is_app_container, ctypes.byref(flag), 4, ctypes.byref(size)
+        ):
+            return ""
+        if not flag.value:
+            return ""
+        advapi.GetTokenInformation(
+            token, app_container_sid, None, 0, ctypes.byref(size)
+        )
+        buffer = ctypes.create_string_buffer(max(size.value, 16))
+        if not advapi.GetTokenInformation(
+            token, app_container_sid, buffer, size.value, ctypes.byref(size)
+        ):
+            return ""
+        # TOKEN_APPCONTAINER_INFORMATION holds one pointer: the SID.
+        sid = ctypes.c_void_p.from_buffer(buffer).value
+        text = wintypes.LPWSTR()
+        if not sid or not advapi.ConvertSidToStringSidW(sid, ctypes.byref(text)):
+            return ""
+        try:
+            return str(text.value or "")
+        finally:
+            kernel.LocalFree(text)
+    finally:
+        kernel.CloseHandle(token)
+
+
+def fence() -> str:
+    """What bounds this process's loopback: ``net:<id>`` for a Linux network
+    namespace, ``ac:<SID>`` for a Windows AppContainer, else empty, as on macOS,
+    where every process shares the host's loopback.
+
+    A node half is shared only by fronts behind the same fence: one behind
+    another cannot reach its port.
+    """
+    net = network_namespace()
+    if net:
+        return f"net:{net}"
+    try:
+        sid = _app_container()
+    except (OSError, AttributeError, ValueError):
+        return ""
+    return f"ac:{sid}" if sid else ""
+
+
 def _try_lock(handle: Any) -> bool:
     """Take ``handle``'s lock without waiting; False when another process holds it."""
     try:
@@ -284,6 +369,7 @@ def main(argv: list[str] | None = None) -> None:
                 "threshold_mb": threshold,
                 "idle_seconds": args.idle_seconds,
                 "net": network_namespace(),
+                "fence": fence(),
                 "started": time.time(),
             },
         )
