@@ -12,6 +12,9 @@ from typing import Any
 from .errors import ParaViewError
 
 _JOIN_FAILED = "pvserver join failed: "
+#: What the node half adds to a failed join while the address still takes
+#: connections (``node.main.LINK_WAITING``).
+LINK_WAITING = "so ParaView is waiting for the link to the pvserver"
 
 
 def _whole_lines(text: str, limit: int = 1500) -> str:
@@ -31,6 +34,14 @@ def start_failure(where: str, log: str) -> ParaViewError:
     for line in log.splitlines():
         if _JOIN_FAILED in line:
             target, _, reason = line.split(_JOIN_FAILED, 1)[1].partition(": ")
+            if LINK_WAITING in reason:
+                return ParaViewError(
+                    "pvserver_link_waiting",
+                    f"ParaView is waiting for the link to the pvserver at {target}: "
+                    f"{reason}. Whatever forwards that address (a relay serve's "
+                    "link) still runs, so ParaView joins again on its own, with its "
+                    "scenes, until the link is back or the address closes.",
+                )
             return ParaViewError(
                 "pvserver_join_failed",
                 f"The ParaView node half started {where} but could not join the "

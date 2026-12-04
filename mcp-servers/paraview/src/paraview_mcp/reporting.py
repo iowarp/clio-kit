@@ -141,17 +141,30 @@ class NodeReporting(NodePreparing):
 
     def _relaunching(self, relaunch: dict[str, Any]) -> dict[str, Any]:
         tries = int(relaunch.get("tries") or 0)
-        text = (
-            (
-                "ParaView's connection to its pvserver closed, so it is joining the "
-                "pvserver again with the same scenes"
-                if relaunch.get("rejoin")
-                else "ParaView's node half stopped while its pvserver still runs, so it "
-                "is being started again with the same scenes"
+        if relaunch.get("waiting_link"):
+            next_s = relaunch.get("next_s")
+            text = (
+                "ParaView is waiting for the link to its pvserver: the pvserver's "
+                "address still takes connections, but nothing answers behind it. It "
+                "joins again on its own, with the same scenes, until the link is back "
+                "or the address closes (the serve ended)"
+                + (f" (try {tries}" if tries else "")
+                + (f", next in {next_s:g} s" if tries and next_s else "")
+                + (")" if tries else "")
+                + "."
             )
-            + (f" (try {tries})" if tries else "")
-            + "."
-        )
+        else:
+            text = (
+                (
+                    "ParaView's connection to its pvserver closed, so it is joining the "
+                    "pvserver again with the same scenes"
+                    if relaunch.get("rejoin")
+                    else "ParaView's node half stopped while its pvserver still runs, so "
+                    "it is being started again with the same scenes"
+                )
+                + (f" (try {tries})" if tries else "")
+                + "."
+            )
         if relaunch.get("last"):
             text += f" Last: {relaunch['last']}"
         return {
