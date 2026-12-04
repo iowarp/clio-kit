@@ -29,6 +29,8 @@ schema-version = 1
 # 3.3.3 draws one picture per view, the newest, for the asks a page sends, with
 # the loop left free between pictures and background stages; a first pvserver
 # join fails at once on a refused address (a relay forward that moved).
+# 3.3.4 frees a scene from a node half that has ended, so a reopen on a relay
+# forward's new address restores it without restarting the server.
 # slicer 1.0.0 is a new server: it slices STL, 3MF and STEP models with the
 # PrusaSlicer or OrcaSlicer already installed (never downloaded) and shows the
 # toolpaths layer by layer in an MCP Apps view (ui://slicer/layers).
@@ -158,7 +160,7 @@ node-hardware = "2.3.3"
 ocean = "1.0.0"
 pandas = "2.4.1"
 parallel-sort = "2.3.3"
-paraview = "3.3.3"
+paraview = "3.3.4"
 parquet = "2.3.1"
 pdf = "1.0.0"
 plot = "2.2.8"

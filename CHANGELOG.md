@@ -4,6 +4,16 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
 
 ## Unreleased
 
+- **paraview 3.3.4, a scene reopens on its pvserver's new address**: the server
+  kept each scene bound to the pvserver it first opened on for the life of the
+  process, so after a relay agent restart moved the serve's forward to a new
+  local port, `open_view(scene=..., pvserver=<new address>)` refused with
+  `scene_elsewhere` until the server was restarted. A scene is now let go once
+  the node half that showed it has ended (it went, lost its pvserver, or was
+  being joined again on the old address): any start again on the old address
+  is stopped, its last save is waited for, and the scene is restored on the new
+  pvserver. A scene whose node half still shows it keeps `scene_elsewhere`.
+
 - **paraview 3.3.3, quick calls during page renders, and reopens that say a
   relay forward moved**: a page's picture asks (on mount, resize, a stale
   image, an app update) each ran a full remote render back to back while the

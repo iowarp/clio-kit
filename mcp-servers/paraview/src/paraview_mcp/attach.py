@@ -162,6 +162,62 @@ class Attacher(NodePreparing):
             self.cancel.set()
         return going
 
+    def let_go(self, scene: str) -> bool:
+        """Give up ``scene`` once this node half no longer shows it, so it opens on
+        another pvserver; whether it was given up.
+
+        A node half that is linked, answers (or is busy) and still has its pvserver
+        shows the scene, and keeps it. One that went, lost its pvserver, or is being
+        started or joined again has ended for this scene: a call that names another
+        pvserver (a relay serve's forward moved when its agent restarted) says where
+        the scene is now, so starting the old one again is stopped.
+        """
+        if self.relaunch is not None:
+            self.stop_relaunch()
+        if not self.lock.acquire(timeout=_LET_GO_WAIT):
+            return False
+        try:
+            link = self.link
+            if link is not None and self._shows(link):
+                if self.relaunch_stop.is_set() and self.relaunch is None:
+                    self.relaunch_stop.clear()
+                return False
+            if link is not None:
+                self._settle(link)
+            self.views.pop(scene, None)
+            self.reopen.pop(scene, None)
+            if self.scene == scene:
+                self.scene = None
+            if not self.views:
+                self.relaunch_stop.set()
+                self._drop()
+            return True
+        finally:
+            self.lock.release()
+
+    def _shows(self, link: Link) -> bool:
+        """Whether ``link``'s node half still shows its scenes, without waiting on a
+        busy one: busy counts as showing."""
+        if not link.transport.alive():
+            return False
+        try:
+            return not link.client.health().get("lost")
+        except LinkError as exc:
+            return exc.busy
+
+    def _settle(self, link: Link) -> None:
+        """Wait, briefly, for a node half that lost its pvserver to save its scenes
+        and exit, so a scene opened elsewhere is restored from that save and is
+        not written over by it."""
+        deadline = time.monotonic() + _LET_GO_WAIT
+        while link.transport.alive() and time.monotonic() < deadline:
+            try:
+                link.client.health()
+            except LinkError as exc:
+                if not exc.busy:
+                    return
+            time.sleep(0.5)
+
     def close(self) -> None:
         self._stop.set()
         with self.lock:
@@ -759,6 +815,9 @@ class Attacher(NodePreparing):
 
 #: Seconds between the heartbeat's pings.
 BEAT = 10.0
+
+#: How long giving a scene up waits for a check or a stopped start to let go.
+_LET_GO_WAIT = 20.0
 
 #: Why a node half went that has it started again with its scenes.
 _RELAUNCHED = ("node_lost", "pvserver_lost")
