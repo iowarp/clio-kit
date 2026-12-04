@@ -23,6 +23,9 @@ schema-version = 1
 # forward its own ssh -N -L. 3.3.1 vendors the view descriptor schema at
 # clio-jarvis da4a68a5 (the optional geometry list), sha-pinned as clio-relay's
 # serve copy is, and a live view ends with its reason when the connector moves.
+# 3.3.2 keeps a slow remote render from starving the node: a page asks for a
+# redraw only after its last ask is answered, at most four times per size, and
+# each ask yields before rendering, so tool calls and series growth keep running.
 # slicer 1.0.0 is a new server: it slices STL, 3MF and STEP models with the
 # PrusaSlicer or OrcaSlicer already installed (never downloaded) and shows the
 # toolpaths layer by layer in an MCP Apps view (ui://slicer/layers).
@@ -152,7 +155,7 @@ node-hardware = "2.3.3"
 ocean = "1.0.0"
 pandas = "2.4.1"
 parallel-sort = "2.3.3"
-paraview = "3.3.1"
+paraview = "3.3.2"
 parquet = "2.3.1"
 pdf = "1.0.0"
 plot = "2.2.8"

@@ -574,32 +574,40 @@ class SourceGrowth:
             self._disk_seen[item["id"]] = key
             self.disk_changed = time.time()
         files: list[str] | str
+        # What the reader is re-read with is noted once the re-read has run: a
+        # check closed between its stages (a scene changed, the pvserver went)
+        # left the new step noted and unread, and the follow did not look again
+        # until the next file came.
+        usable: Any
         if series:
             # A file still being written stays out until it settles; the reader
             # is re-read when the files it can have change.
             usable = self._settled(item, look)
             if not usable or usable == self._growth.get(item["id"]):
                 return False
-            self._growth[item["id"]] = usable
             files = [entry[0] for entry in usable]
         else:
             if key == self._growth.get(item["id"]):
                 return False
-            self._growth[item["id"]] = key
+            usable = key
             files = self._files(item)
         yield f"re-reading {item['id']}"
         if self.proxies.get(item["id"]) is not proxy:
             return False
         self.activate()
-        with LEDGER.phase("reader"):
-            if is_pattern(item["path"]):
-                self._point_reader(proxy, item, files, reset=True)
-            elif not self.simple.ReloadFiles(proxy):
-                # A folder or file written in place, such as an ADIOS2 BP
-                # output: the reader re-opens it. Resetting the name is the
-                # fallback.
-                self._point_reader(proxy, item, files, reset=True)
-            proxy.UpdatePipelineInformation()
+        try:
+            with LEDGER.phase("reader"):
+                if is_pattern(item["path"]):
+                    self._point_reader(proxy, item, files, reset=True)
+                elif not self.simple.ReloadFiles(proxy):
+                    # A folder or file written in place, such as an ADIOS2 BP
+                    # output: the reader re-opens it. Resetting the name is the
+                    # fallback.
+                    self._point_reader(proxy, item, files, reset=True)
+                proxy.UpdatePipelineInformation()
+        finally:
+            # A re-read that failed is tried again once the files change again.
+            self._growth[item["id"]] = usable
         return True
 
     # -- catching up from the first step ---------------------------------------
