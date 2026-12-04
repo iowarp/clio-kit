@@ -59,6 +59,9 @@ class Shared:
     fetch_began: float = 0.0
     #: Until when the loop is left free after the last background work of any view.
     free_at: float = 0.0
+    #: Until when background work holds off after a page's picture, so a picture
+    #: and a background stage do not hold the loop back to back.
+    drawn_at: float = 0.0
     #: Background work waiting for its turn, in the order it asked.
     queue: deque[object] = field(default_factory=deque)
     #: The latest turn waits, in seconds.
@@ -99,7 +102,7 @@ class Shared:
         asked = time.monotonic()
         try:
             while True:
-                wait = self.free_at - time.monotonic()
+                wait = max(self.free_at, self.drawn_at) - time.monotonic()
                 if wait > 0:
                     await asyncio.sleep(wait)
                 elif self.queue[0] is me:
@@ -122,6 +125,15 @@ class Shared:
         spent = now - began
         self.free_at = max(self.free_at, now + min(spent, TURN_GAP))
         return spent
+
+    def drew(self, began: float) -> None:
+        """Note a page's picture that began at ``began``. Background work holds off
+        as long after it as after its own work (TURN_GAP at most): each stage and
+        each picture yields to the loop, but a stage and a picture both ready ran in
+        one pass of it, and a health check or a command, a few passes of reading and
+        answering, waited behind one pair after another."""
+        now = time.monotonic()
+        self.drawn_at = max(self.drawn_at, now + min(now - began, TURN_GAP))
 
     def busy_waits(self) -> float:
         """The average of the latest turn waits, in seconds (0 with none yet)."""

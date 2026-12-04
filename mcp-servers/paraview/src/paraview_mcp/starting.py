@@ -34,8 +34,12 @@ def start_failure(where: str, log: str) -> ParaViewError:
             return ParaViewError(
                 "pvserver_join_failed",
                 f"The ParaView node half started {where} but could not join the "
-                f"pvserver at {target}: {reason or 'no reason given'}. Check that "
-                "the pvserver is still running and that its forwarded port is open.",
+                f"pvserver at {target}: {reason or 'no reason given'}. When nothing "
+                "takes a client at that address, its pvserver has ended or the "
+                "forward to it has moved. A relay serve's forward gets a new local "
+                "port when its agent restarts: take the pvserver's current address "
+                "from the serve's status and pass it as pvserver to open_view (a "
+                "scene's reopen included); a saved address does not follow it.",
             )
     return ParaViewError(
         "node_failed",

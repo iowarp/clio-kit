@@ -44,6 +44,8 @@ class NodePreparing:
     #: ParaView runs on this Windows machine: steps run in Python, not a shell.
     _native: bool
     _reuse: dict[str, Any] | None
+    #: A node half is being started in place of a gone one, to join again.
+    _rejoining: bool
     cancel: threading.Event
     progress: Callable[[str], None] | None
     scene: str | None
@@ -272,6 +274,8 @@ class NodePreparing:
             args += ["--threshold-mb", str(settings.threshold_mb)]
         if settings.pvserver:
             args += ["--pvserver", settings.pvserver]
+            if not self._rejoining:
+                args.append("--join-once")
         reuse = self._reuse or {}
         token = str(reuse.get("token") or "")
         if reuse.get("port"):

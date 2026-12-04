@@ -127,6 +127,11 @@ def parse(argv: list[str] | None = None) -> argparse.Namespace:
         default="",
         help="host:port of a pvserver to join; the data is read on its machine",
     )
+    parser.add_argument(
+        "--join-once",
+        action="store_true",
+        help="try the pvserver once rather than retrying a refusal for 60 s",
+    )
     parser.add_argument("--code-hash", default="")
     parser.add_argument("--growth-interval", type=float, default=2.0)
     parser.add_argument(
@@ -202,8 +207,13 @@ def main(argv: list[str] | None = None) -> None:
         # Said first, so a join that hangs shows what it is waiting for.
         print(f"joining pvserver at {args.pvserver}", flush=True)
         # A pvserver serves one client, so it is joined without a probe first.
+        # ParaView retries a refused join for 60 s. That window lets a join again
+        # see a rebuilt forward come back; a first join to an address nothing
+        # listens on (a saved one whose forward moved) fails at once instead.
         try:
-            joined = simple.Connect(host or "localhost", int(port))
+            joined = simple.Connect(
+                host or "localhost", int(port), timeout=0 if args.join_once else 60
+            )
         except Exception as exc:  # noqa: BLE001 - reported to the front
             joined, reason = None, f"{type(exc).__name__}: {exc}"
         else:
@@ -230,9 +240,12 @@ def main(argv: list[str] | None = None) -> None:
         threshold = float(settings.RemoteRenderThreshold)
 
     from .app import NodeApp
+    from .delivery import coalesce_pushes, give_way
     from .engine import Engine
     from .held import watch_held
     from .stage import Stage
+
+    coalesce_pushes()
 
     def make_engine(disk: Any = None, readers: Any = None) -> Engine:
         return Engine(
@@ -247,6 +260,7 @@ def main(argv: list[str] | None = None) -> None:
     engine = make_engine()
     token = node_token()
     node = NodeApp(engine, token)
+    give_way(node.shared)
     if watched is not None and session:
         node.watched = watched
         node.pvserver = session

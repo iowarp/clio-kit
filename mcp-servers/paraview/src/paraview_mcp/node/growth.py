@@ -82,7 +82,10 @@ class GrowthWork:
                     if self.shared.queue:
                         await self.shared.turn()
                     else:
-                        await asyncio.sleep(STAGE_BREAK)
+                        # A page's picture drawn between two stages leaves its
+                        # gap before the next.
+                        gap = self.shared.drawn_at - time.monotonic()
+                        await asyncio.sleep(max(STAGE_BREAK, gap))
             finally:
                 with self.server.state:
                     stages.close()
