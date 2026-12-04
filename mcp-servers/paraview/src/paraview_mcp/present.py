@@ -433,6 +433,77 @@ def script_text(result: dict[str, Any], where: str) -> str:
     return "\n".join(lines)
 
 
+def _base(path: str) -> str:
+    return path.replace("\\", "/").rsplit("/", 1)[-1]
+
+
+def _file_clause(entry: dict[str, Any]) -> str:
+    """Which file of one reader a picture shows, and whether newer ones came."""
+    label = f"{entry.get('label')} ({entry.get('object')})"
+    name = entry.get("file") or "a file ParaView did not name"
+    if "frame" in entry:
+        frame, frames = int(entry["frame"]), int(entry["frames"])
+        clause = f"{label} frame {frame} of {frames}, {name}"
+        notes = [
+            "the newest frame read"
+            if frame == frames
+            else f"{frames - frame} newer frame(s) read"
+        ]
+    elif "step" in entry:
+        clause = f"{label} step {entry['step']} of {entry['file_steps']} in {name}"
+        notes = []
+    else:
+        clause = f"{label} {name}, one of its {entry.get('frames')} files"
+        notes = []
+    if "unread" in entry:
+        age = f"{float(entry.get('looked_ago') or 0):g} s ago"
+        unread = int(entry["unread"])
+        notes.append(
+            f"the follow looked {age} and found {unread} file(s) on disk not read "
+            "yet: " + ", ".join(_base(n) for n in entry.get("unread_files") or [])
+            if unread
+            else f"the follow looked {age} and found no newer file"
+        )
+    return clause + (f" ({'; '.join(notes)})" if notes else "")
+
+
+def frame_clauses(frame: dict[str, Any] | None) -> list[str]:
+    """What a rendered picture shows, in the data's own terms: the shown time and
+    step, and per file series which file. Data without time gives none."""
+    if not frame or frame.get("chart"):
+        return []
+    clauses = []
+    steps = int(frame.get("steps") or 0)
+    if steps:
+        line = f"time {_num(frame['time'])} (step {int(frame['index']) + 1} of {steps}"
+        newer = int(frame.get("newer_steps") or 0)
+        if steps == 1:
+            line += ")"
+        elif not newer:
+            line += ", the newest step read)"
+        else:
+            line += (
+                f"; {newer} newer step(s) read, the latest at time "
+                f"{_num(frame.get('latest_time'))}"
+                + (
+                    ", the view catching up from the first step"
+                    if frame.get("catching_up")
+                    else ""
+                    if frame.get("follow_latest")
+                    else ", the view parked on this step"
+                )
+                + ")"
+            )
+        clauses.append(line)
+    clauses.extend(_file_clause(entry) for entry in frame.get("files") or [])
+    return clauses
+
+
+def frame_text(frame: dict[str, Any] | None, lead: str = "It shows") -> str:
+    clauses = frame_clauses(frame)
+    return f" {lead} " + "; ".join(clauses) + "." if clauses else ""
+
+
 def animation_text(result: dict[str, Any]) -> str:
     """What an exported animation holds, and where it is."""
     first, last = result.get("steps") or [0, 0]
@@ -443,4 +514,6 @@ def animation_text(result: dict[str, Any]) -> str:
         f"{last + 1}) at {_num(result.get('fps'))} per second, {_num(result.get('seconds'))} s, "
         f"{result.get('width')}x{result.get('height')}, {size:.1f} MB. Frames are rendered in "
         "the scene's own view, as the live view shows them."
+        + frame_text(result.get("first_frame"), "Its first frame shows")
+        + frame_text(result.get("last_frame"), "Its last frame shows")
     )

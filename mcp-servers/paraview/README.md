@@ -94,7 +94,12 @@ cause when one is found: an object with no points at this time, a fully
 transparent display, or a camera inside the data, facing away or aimed past
 it. Every pixel is compared, so a frame that shows only an outline or thin
 lines is reported as sparse, not blank. `set_camera` refuses a camera at its own focal point or with its view up
-along the way it looks. `open_view` and `capture` also report how many
+along the way it looks. `capture`, `export_artifact` and `export_animation`
+(its first and last frames) also say which data the picture shows: the time and
+step, and for a file series which frame of how many and its file, as the reader
+reports it, with how many newer steps are read and whether the follow has found
+files on disk it has not read yet. Data without time says nothing of time.
+`open_view` and `capture` also report how many
 viewers are connected and how many pictures they have shown (remote rendering
 only). A node half watches its `pvserver` connection: when the `pvserver`
 goes (its job ended), the node half stops drawing, the live view says why and

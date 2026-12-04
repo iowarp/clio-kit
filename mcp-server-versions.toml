@@ -38,6 +38,9 @@ schema-version = 1
 # Windows AppContainer or a Linux namespace, recorded in node.json), and reads a
 # link whose connection was dropped as unreachable, not busy: a front that
 # cannot reach the node half runs its own beside it and restores the scene.
+# 3.3.7 says in each capture, figure and animation which time it shows and, for a
+# file series, which frame of how many and its file, and what the follow found
+# on disk and has not read yet.
 # slicer 1.0.0 is a new server: it slices STL, 3MF and STEP models with the
 # PrusaSlicer or OrcaSlicer already installed (never downloaded) and shows the
 # toolpaths layer by layer in an MCP Apps view (ui://slicer/layers).
@@ -167,7 +170,7 @@ node-hardware = "2.3.3"
 ocean = "1.0.0"
 pandas = "2.4.1"
 parallel-sort = "2.3.3"
-paraview = "3.3.6"
+paraview = "3.3.7"
 parquet = "2.3.1"
 pdf = "1.0.0"
 plot = "2.2.8"

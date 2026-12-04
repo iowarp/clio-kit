@@ -394,3 +394,43 @@ def test_a_growing_folder_or_pattern_is_seen_to_grow(tmp_path: Path) -> None:
     one = disk_key(pattern)
     (tmp_path / "s_1.vti").write_text("b")
     assert len(disk_key(pattern)) == 2 and disk_key(pattern) != one
+
+
+def test_a_picture_names_its_frame_and_the_files_not_yet_read() -> None:
+    """A capture of a followed series says which time and file it shows, and what
+    the follow found on disk since; data without time says nothing of time."""
+    frame = {
+        "steps": 3,
+        "index": 1,
+        "time": 1.0,
+        "latest_time": 2.0,
+        "newer_steps": 1,
+        "follow_latest": False,
+        "files": [
+            {
+                "object": "r1",
+                "label": "E",
+                "file": "/run/frames/E_2199.vtr",
+                "frame": 2,
+                "frames": 3,
+                "unread": 1,
+                "unread_files": ["/run/frames/E_6597.vtr"],
+                "looked_ago": 1.5,
+            }
+        ],
+    }
+    text = present.frame_text(frame)
+    assert "time 1 (step 2 of 3; 1 newer step(s) read" in text
+    assert "parked" in text
+    assert "E (r1) frame 2 of 3, /run/frames/E_2199.vtr" in text
+    assert "1 newer frame(s) read" in text
+    assert "found 1 file(s) on disk not read yet: E_6597.vtr" in text
+    assert present.frame_text({"steps": 0}) == ""
+    assert present.frame_text({"chart": True, "rows": 4}) == ""
+    single = {
+        "steps": 0,
+        "files": [
+            {"object": "r1", "label": "E", "file": "/a.e", "step": 2, "file_steps": 5}
+        ],
+    }
+    assert "E (r1) step 2 of 5 in /a.e" in present.frame_text(single)
