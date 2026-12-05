@@ -67,6 +67,8 @@ class Stage:
         self.growth_interval = growth_interval
         self._adding: asyncio.Lock | None = None
         self._tasks: list[Any] = []
+        #: What keeps the viewers' links while ParaView holds the loop (porter.py).
+        self.porter: Any = None
         front.stage = self
         front.engine.alone = self.alone
 
@@ -185,7 +187,7 @@ class Stage:
         for app in self.apps:
             if app.engine.scene is not None:
                 continue
-            if not free or str(app.server.port) == str(port):
+            if not free or str(app.page_port) == str(port):
                 return app
         return None
 
@@ -201,9 +203,10 @@ class Stage:
         app = NodeApp(engine, front.token, server, shared=front.shared)
         app.watched, app.pvserver = front.watched, front.pvserver
         began = time.monotonic()
+        porter = self.porter
         task = server.start(
             host="127.0.0.1",
-            port=usable_port(port),
+            port=0 if porter is not None else usable_port(port),
             open_browser=False,
             show_connection_info=False,
             disable_logging=True,
@@ -212,13 +215,15 @@ class Stage:
         )
         self._tasks.append(task)
         await server.ready
+        if porter is not None:
+            app.port = await porter.front(int(server.port), usable_port(port))
         self.apps.append(app)
         app.name = f"view {len(self.apps)}"
         self._tasks.append(
             asyncio.ensure_future(app.watch_growth(self.growth_interval))
         )
         print(
-            f"view {len(self.apps)} listening on 127.0.0.1:{server.port} "
+            f"view {len(self.apps)} listening on 127.0.0.1:{app.page_port} "
             f"({time.monotonic() - began:.1f} s)",
             flush=True,
         )

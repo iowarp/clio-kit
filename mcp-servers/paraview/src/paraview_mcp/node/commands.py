@@ -80,6 +80,9 @@ class CommandRoutes:
 
     if TYPE_CHECKING:
 
+        @property
+        def page_port(self) -> int: ...
+
         async def _after_growth(self) -> None: ...
 
     async def _command(self, request: Any) -> Any:
@@ -279,7 +282,8 @@ class CommandRoutes:
             if self.shared.queue:
                 await self.shared.turn()
             try:
-                result["drawn"] = self.engine.drawn()
+                with LEDGER.span(f"{self.name} test frame"):
+                    result["drawn"] = self.engine.drawn()
             except Exception as exc:  # noqa: BLE001 - reported, not fatal
                 result["drawn"] = {
                     "fraction": None,
@@ -290,7 +294,7 @@ class CommandRoutes:
             result["shown"] = self.shown()
         if name == "open_view" and isinstance(result, dict):
             # The port this scene's view is served on.
-            result["service"] = {"port": int(self.server.port)}
+            result["service"] = {"port": self.page_port}
             result["already_open"] = bool((found or {}).get("already_open"))
         stage = (found or {}).get("stage")
         if name in ("open_view", "scene_state") and isinstance(result, dict) and stage:
@@ -326,7 +330,7 @@ class CommandRoutes:
             try:
                 if name == "open_view":
                     return await self._open_staged(args, by)
-                with self.server.state:
+                with LEDGER.span(f"{self.name} {name}"), self.server.state:
                     return self.engine.run(name, args, by=by)
             except CommandError as exc:
                 # An error that comes back after the source has changed several
