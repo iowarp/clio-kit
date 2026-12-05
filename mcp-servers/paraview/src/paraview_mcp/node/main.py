@@ -299,6 +299,9 @@ def main(argv: list[str] | None = None) -> None:
 
         # Logged every start, so a bundle a fix does not fit is visible, not silent.
         print(f"vtk.js fixes: {vtkjs_patch.apply(site)}", flush=True)
+    from . import heartbeat
+
+    print(f"viewer heartbeat: {heartbeat.apply()}", flush=True)
 
     from paraview import simple
 

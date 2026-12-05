@@ -286,7 +286,7 @@ class CommandRoutes:
                     "blank": None,
                     "note": f"the test frame failed: {type(exc).__name__}: {exc}",
                 }
-        if name in ("capture", "open_view") and isinstance(result, dict):
+        if name in ("capture", "open_view", "scene_state") and isinstance(result, dict):
             result["shown"] = self.shown()
         if name == "open_view" and isinstance(result, dict):
             # The port this scene's view is served on.

@@ -4,6 +4,18 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
 
 ## Unreleased
 
+- **paraview 3.3.9, the person's view stays linked through long renders**: on
+  the OpenSEMBA cluster pilots the node half's loop was held 15 to 25 s by
+  renders, scripts and re-reads of a growing source. The page's websocket pong
+  was then read after its deadline had already fired, so the live link closed
+  ("No PONG received") and the panel never got its first frame, while the
+  agent's own captures still drew. A pong deadline that is handled more than a
+  second late now waits again for the page, and a page that really stopped
+  answering still loses its link. `capture` now returns structured
+  `person_view` (`drawn`, `live`, `viewers`, `frames_shown`, `last_frame_age`),
+  `scene_state` says whether a picture has been shown, and the view no longer
+  reports a blank kept picture or a `live` link before anything was drawn, so
+  an agent can tell its own render from a frame the person saw.
 - **paraview 3.3.8, a gap in the link to a pvserver is waited out**: when a
   relay serve's link to a pvserver in a cluster job dropped while the job ran,
   the view's join through the still-listening forward failed and the view ended
