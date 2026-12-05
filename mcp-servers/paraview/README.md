@@ -118,7 +118,20 @@ connections, whatever forwards it still runs, so the node half logs that
 ParaView is waiting for the link, the view's status says so
 (`pvserver_link_waiting`), and it keeps joining, 2 s apart and then up to 30 s,
 with no limit on tries, until the link is back or the address closes (the serve
-ended), or the person stops it. When the node half's
+ended), or the person stops it. A loop held for many seconds does not close the
+person's view. Every ParaView call holds Python's lock (and, joined, the one
+link to the `pvserver`), so renders, scripts and re-reads run on the node half's
+loop; the viewers' links instead end in the porter, a helper process the node
+half starts with ParaView's own Python that never runs ParaView. It answers each
+page's heartbeat on time and passes the view's messages through, so only a page
+that stays silent past its deadline loses its link. If the porter cannot start,
+the node half serves the page itself and its log says why. Titles and labels are
+drawn with FreeType, as written: VTK would hand any text with a `|` to
+matplotlib, which reads the bars as table borders, so `$...$` is shown as typed,
+not typeset.
+`capture` returns `person_view` in its structured content: `drawn` is true once
+a picture reached the person's view, and `live` while a viewer is also linked;
+a capture's own render never counts. When the node half's
 loop is held for a minute, its log shows the stack it waits in, every minute,
 without stopping it. The link to a `pvserver` may be a slow tunnel, so each
 followed step costs few round trips: the server keeps the node half's disk code

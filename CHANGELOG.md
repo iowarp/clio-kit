@@ -4,6 +4,25 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
 
 ## Unreleased
 
+- **paraview 3.3.9, the person's view stays linked through long renders**: on
+  the OpenSEMBA cluster pilots the node half's loop was held 15 to 25 s by
+  renders, scripts and re-reads of a growing source over the relay's forward.
+  Every ParaView call holds Python's lock and its pvserver link, so that work
+  cannot leave the loop, and the page's websocket heartbeat ran on the same
+  loop: its pong was read after the deadline had fired, the live link closed,
+  and the panel never got its first frame while the agent's own captures still
+  drew. The viewers' links now end in a small helper process (the porter) that
+  never runs ParaView, so it answers each page's heartbeat on time however long
+  a render takes, and a page that really stopped answering still loses its link.
+  The node log names each hold and the work in it. Titles and labels are drawn
+  as written: VTK sent any text with a `|` to matplotlib, which read the bars as
+  table borders ('Native |E| (V/m)' showed as 'Native E (V/m)') or, where its
+  parser could not start, logged "MaskParser is not initialized!" on every
+  render; `$...$` is no longer typeset as math. `capture` now returns structured
+  `person_view` (`drawn`, `live`, `viewers`, `frames_shown`, `last_frame_age`),
+  `scene_state` says whether a picture has been shown, and the view no longer
+  reports a blank kept picture or a `live` link before anything was drawn, so
+  an agent can tell its own render from a frame the person saw.
 - **paraview 3.3.8, a gap in the link to a pvserver is waited out**: when a
   relay serve's link to a pvserver in a cluster job dropped while the job ran,
   the view's join through the still-listening forward failed and the view ended

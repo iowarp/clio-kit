@@ -68,11 +68,16 @@ VIEW_STATE = [
     {"key": "active_object", "description": "The object the panel shows."},
     {"key": "view_mode", "description": "Local or remote rendering."},
     {"key": "link_state", "description": "Live, waiting, reconnecting or stopped."},
+    {
+        "key": "drawn",
+        "description": "Whether the person's view shows a picture: only a picture "
+        "drawn there counts, not a capture or other render.",
+    },
 ]
 
 mcp: FastMCP = FastMCP(
     "paraview",
-    version="3.3.8",  # keep equal to mcp-server-versions.toml and SERVER_VERSION
+    version="3.3.9",  # keep equal to mcp-server-versions.toml and SERVER_VERSION
     instructions=(
         "Open, look at and measure 3D scientific data in ParaView, on this machine "
         "or on another one over SSH, and show it to the person in a live view. "

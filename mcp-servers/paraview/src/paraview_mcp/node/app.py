@@ -64,6 +64,9 @@ class NodeApp(CommandRoutes, GrowthWork):
         self.stage: Any = None
         self.last_link = time.monotonic()
         self.sockets = 0
+        #: The port viewers and the front reach this view by (the porter's), once
+        #: known; the view's own port until then.
+        self.port: int | None = None
         #: Calls sent with their own id, by id.
         self.jobs: dict[str, Job] = {}
         #: Whether a video is being rendered in the scene's view.
@@ -91,6 +94,10 @@ class NodeApp(CommandRoutes, GrowthWork):
         self._scene_waiting = False
         self._build()
         engine.listeners.append(self._on_scene_change)
+
+    @property
+    def page_port(self) -> int:
+        return int(self.port or self.server.port)
 
     @property
     def waiting(self) -> int:
@@ -508,6 +515,10 @@ class NodeApp(CommandRoutes, GrowthWork):
         waits."""
         if not ok:
             print(f"the browser could not draw a scene: {error}", flush=True)
+        else:
+            # A scene drawn in the browser is a picture the person sees.
+            self.frames_shown += 1
+            self.last_frame = time.time()
         self._scene_sent = None
         self.shared.page_drawn(self)
         if (

@@ -44,11 +44,14 @@ BRIDGE_JS = r"""
     // next render, which would hide the last picture the view promises to keep. The
     // close runs before that render, so the picture is copied out of trame's page
     // first and laid over the notice; a reconnect reloads the page and drops it.
+    // Only a picture that showed is kept: a page whose first picture never came has
+    // only an empty canvas, and keeping that would tell the host a picture is there.
     var lastPicture = null;
+    var localCanvas = null;
     function keepPicture() {
       if (document.getElementById('clio-kept-picture')) return;
       var source = lastPicture && lastPicture.isConnected ? lastPicture
-        : document.querySelector('.clio-view canvas');
+        : localCanvas && localCanvas.isConnected ? localCanvas : null;
       if (!source) return;
       var rect = source.getBoundingClientRect();
       if (rect.width < 10 || rect.height < 10) return;
@@ -88,10 +91,17 @@ BRIDGE_JS = r"""
     }
     post({ type: 'clio.paraview.link', up: true });
     // The page drew a scene it was sent, or could not (vtkjs_patch.py): the node
-    // half sends the next one then.
+    // half sends the next one then. A drawn scene is a picture the person sees, told
+    // as a remote picture is, so the view's report and count cover both modes.
     window.addEventListener('vtk-scene-loaded', function (e) {
       var detail = (e && e.detail) || {};
       trame.trigger('clio_scene_loaded', [!!detail.ok, String(detail.error || '').slice(0, 300)]);
+      if (!detail.ok) return;
+      var canvas = document.querySelector('.clio-view canvas');
+      if (!canvas) return;
+      var first = !localCanvas;
+      localCanvas = canvas;
+      if (first) post({ type: 'clio.paraview.drawn' });
     });
     // The view page answers with the host's theme and colours (theme.py).
     post({ type: 'clio.paraview.ready' });

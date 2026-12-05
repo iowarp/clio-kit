@@ -365,6 +365,10 @@ def blank_warning(drawn: dict[str, Any] | None) -> str:
     )
 
 
+#: The node's account of the person's view (app.py ``shown``) a result passes on.
+SHOWN_KEYS = ("viewers", "frames_shown", "last_frame_age", "lost")
+
+
 def drawn_text(drawn: dict[str, Any] | None, shown: dict[str, Any] | None) -> str:
     """What a test frame drew, and what the live view's viewers really saw."""
     parts = []
@@ -408,8 +412,9 @@ def drawn_text(drawn: dict[str, Any] | None, shown: dict[str, Any] | None) -> st
             )
         else:
             parts.append(
-                f"{viewers} viewer(s) connected; no picture has been shown in a "
-                "viewer yet (a view drawn in the browser does not report pictures)."
+                f"{viewers} viewer(s) connected; no picture has been shown in the "
+                "person's view yet. This capture and any other render made here do "
+                "not show that the person sees one."
             )
     return (" " + " ".join(parts)) if parts else ""
 
