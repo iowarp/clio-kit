@@ -423,11 +423,13 @@
         clearTimeout(checkTimer);
         // A page still loading from a ParaView that answers (or is busy) is left to
         // load: a reload would start it again from nothing. It is reloaded once it
-        // has had LOAD_WAITS looks, or at once when ParaView is not there; a first
-        // connect that failed before any link message never retries on its own.
-        patience += 1;
-        const loading = (status.state === 'running' || status.state === 'busy')
-          && patience < LOAD_WAITS;
+        // has had LOAD_WAITS looks at a free ParaView, or at once when ParaView is not
+        // there; a ParaView busy with a long render cannot answer the page, so those
+        // looks do not count. A first connect that failed before any link message
+        // never retries on its own.
+        if (status.state !== 'busy') patience += 1;
+        const loading = status.state === 'busy'
+          || (status.state === 'running' && patience < LOAD_WAITS);
         if (status.state === 'closed' || loading) {
           checkTimer = setTimeout(() => { if (!linkUp) checkParaView(); }, LINK_WAIT_MS);
         } else {
@@ -498,6 +500,7 @@
     parts.push(state.view_mode === 'remote'
       ? 'Rendered on the ParaView machine (remote mode).'
       : 'Drawn in the browser from ParaView geometry (local mode).');
+    if (!drawn) parts.push('No picture has shown in the person\'s view yet; do not say it shows one.');
     return parts.join(' ');
   }
 
@@ -547,7 +550,10 @@
       camera: state.camera,
       view_mode: state.view_mode,
       changes: state.changes || [],
-      link_state: 'live',
+      // Live only once the person's view shows a picture: a page that linked but
+      // drew nothing yet is still waiting for its first one.
+      link_state: drawn ? 'live' : 'waiting',
+      drawn,
     };
   }
 
@@ -651,7 +657,7 @@
   setLocale(navigator.language);
   showStatus(() => words.opening);
   request('ui/initialize', {
-    appInfo: { name: 'paraview-view', version: '3.3.8' },
+    appInfo: { name: 'paraview-view', version: '3.3.9' },
     appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
     protocolVersion: PROTOCOL,
   }).then((result) => {

@@ -123,28 +123,46 @@ async def capture(
     ctx: Context,
     width: Annotated[int, Field(ge=64, le=4096)] = 1280,
     height: Annotated[int, Field(ge=64, le=4096)] = 800,
-) -> list[Any]:
+) -> ToolResult:
     """A PNG rendered by ParaView at the camera the view last reported. The text
     says when the frame is blank, so look before describing it, and which time,
-    step and file of a series the picture shows."""
+    step and file of a series the picture shows. The picture is this render, not
+    what the person sees: ``person_view`` says whether their view drew one."""
     result, _ = await run(ctx, "capture", {"width": width, "height": height})
     chart = result.get("chart")
-    return [
-        _text(
-            present.blank_warning(result.get("drawn"))
-            + f"ParaView render, {width}x{height}, saved on the ParaView machine at "
-            f"{result['path']}. "
-            + (
-                present.chart_text(chart)
-                if chart
-                else present.camera_text(result["camera"])
-            )
-            + present.capture_note(result.get("seconds"), result.get("view") or {})
-            + present.frame_text(result.get("frame"))
-            + present.drawn_text(result.get("drawn"), result.get("shown"))
-        ),
-        ImageContent(type="image", data=result["png_base64"], mime_type="image/png"),
-    ]
+    shown = result.get("shown") or {}
+    return ToolResult(
+        content=[
+            _text(
+                present.blank_warning(result.get("drawn"))
+                + f"ParaView render, {width}x{height}, saved on the ParaView machine at "
+                f"{result['path']}. "
+                + (
+                    present.chart_text(chart)
+                    if chart
+                    else present.camera_text(result["camera"])
+                )
+                + present.capture_note(result.get("seconds"), result.get("view") or {})
+                + present.frame_text(result.get("frame"))
+                + present.drawn_text(result.get("drawn"), result.get("shown"))
+            ),
+            ImageContent(
+                type="image", data=result["png_base64"], mime_type="image/png"
+            ),
+        ],
+        structured_content={
+            "path": result["path"],
+            "render": result.get("drawn"),
+            # The person's view, apart from this render: whether a picture ever
+            # reached it, whether one did and a page is still linked to it, and
+            # the counts behind both.
+            "person_view": {
+                "drawn": bool(shown.get("frames_shown")),
+                "live": bool(shown.get("frames_shown")) and bool(shown.get("viewers")),
+                **{key: shown.get(key) for key in present.SHOWN_KEYS},
+            },
+        },
+    )
 
 
 @mcp.tool(
@@ -326,6 +344,8 @@ async def scene_state(
     else:
         lines.append(present.scene_text(result, attachment["where"]))
         lines.extend(present.changes_lines(result.get("changes") or []))
+        if result.get("shown"):
+            lines.append(present.drawn_text(None, result["shown"]).strip())
     lines.extend(present.views_lines(result.get("views") or []))
     return ToolResult(
         content=[_text("\n".join(lines))],

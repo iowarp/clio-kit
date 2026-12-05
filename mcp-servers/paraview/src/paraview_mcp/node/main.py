@@ -277,6 +277,27 @@ def write_through() -> None:
         setattr(sys, name, stream)
 
 
+def plain_text() -> str:
+    """Draw every title and label as written, with FreeType.
+
+    By default VTK hands any text with a ``|`` or a ``$...$`` to matplotlib, which
+    reads each ``|`` as a table column border: 'Native |E| (V/m)' came out as
+    'Native E (V/m)' in another font, and where matplotlib's parser could not
+    start, each render logged "MaskParser is not initialized!" before falling back.
+    The node half draws its views' text (scalar bars, annotations) in every mode.
+    """
+    try:
+        from vtkmodules.vtkRenderingCore import vtkTextRenderer
+
+        renderer = vtkTextRenderer.GetInstance()
+        if renderer is None:
+            return "no text renderer"
+        renderer.SetDefaultBackend(vtkTextRenderer.FreeType)
+    except Exception as exc:  # noqa: BLE001 - the views still draw, as VTK picks
+        return f"left to VTK: {type(exc).__name__}: {exc}"
+    return "as written (FreeType)"
+
+
 def main(argv: list[str] | None = None) -> None:
     write_through()
     args = parse(argv)
@@ -299,8 +320,17 @@ def main(argv: list[str] | None = None) -> None:
 
         # Logged every start, so a bundle a fix does not fit is visible, not silent.
         print(f"vtk.js fixes: {vtkjs_patch.apply(site)}", flush=True)
+    from .porter import Porter
+
+    porter = Porter.start(site if site.is_dir() else None)
+    if porter is not None:
+        # The porter keeps the viewers' heartbeats; the views' links to it need
+        # none, and a loop ParaView holds could not answer one in time.
+        os.environ["TRAME_WS_HEART_BEAT"] = "0"
 
     from paraview import simple
+
+    print(f"text: {plain_text()}", flush=True)
 
     from . import liveness
 
@@ -376,15 +406,22 @@ def main(argv: list[str] | None = None) -> None:
         lambda: make_engine(engine.disk, engine.readers),
         growth_interval=args.growth_interval,
     )
+    stage.porter = porter
     server = node.server
     record_path = root / f"{args.name}.json"
+    from .stage import usable_port
 
-    def ready(**_kwargs: Any) -> None:
+    async def publish() -> None:
+        """Write the record once the port viewers and the front reach is known."""
+        port = int(server.port)
+        if porter is not None:
+            port = await porter.front(port, usable_port(args.port) if args.port else 0)
+        node.port = port
         write_private(
             record_path,
             {
                 "pid": os.getpid(),
-                "port": int(server.port),
+                "port": port,
                 "token": token,
                 "code_hash": args.code_hash,
                 "session": session,
@@ -395,8 +432,12 @@ def main(argv: list[str] | None = None) -> None:
                 "started": time.time(),
             },
         )
-        print(f"node half listening on 127.0.0.1:{server.port}", flush=True)
+        inner = "" if port == int(server.port) else f" (its view on {server.port})"
+        print(f"node half listening on 127.0.0.1:{port}{inner}", flush=True)
+
+    def ready(**_kwargs: Any) -> None:
         loop = asyncio.get_event_loop()
+        loop.create_task(publish())
         loop.create_task(watch_loop())
         loop.create_task(watch_held())
         loop.create_task(node.watch_growth(args.growth_interval))
@@ -407,11 +448,9 @@ def main(argv: list[str] | None = None) -> None:
             loop.create_task(watch_pvserver(stage, watched, session, record_path, lock))
 
     server.controller.on_server_ready.add(ready)
-    from .stage import usable_port
-
     server.start(
         host="127.0.0.1",
-        port=usable_port(args.port) if args.port else 0,
+        port=0 if porter is not None or not args.port else usable_port(args.port),
         open_browser=False,
         show_connection_info=False,
         disable_logging=True,
