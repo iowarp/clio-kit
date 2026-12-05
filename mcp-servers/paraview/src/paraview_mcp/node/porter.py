@@ -71,7 +71,12 @@ class Porter:
 
     @classmethod
     def start(cls, site: Path | None) -> Porter | None:
-        """Start the child, or say why not and leave each view on its own port."""
+        """Start the child, or say why not and leave each view on its own port.
+
+        It runs on this interpreter (pvpython's ``sys.executable`` on Windows,
+        macOS and Linux alike), never a plain Python beside it as the watchdog
+        may: it loads the aiohttp built for this Python.
+        """
         command = [sys.executable, str(Path(__file__).resolve())]
         command += ["--heart-beat", str(heart_beat())]
         if site is not None:
@@ -84,7 +89,7 @@ class Porter:
                 stderr=None,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
             )
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             print(f"the viewers' port keeper did not start: {exc}", flush=True)
             return None
         return cls(child)
@@ -120,6 +125,8 @@ class Porter:
             self._answers[int(to)] = future
         line = json.dumps({"to": int(to), "port": int(wanted or 0)}) + "\n"
         try:
+            if self.child.poll() is not None:
+                raise OSError(f"ended with code {self.child.returncode}")
             assert self.child.stdin is not None
             self.child.stdin.write(line.encode())
             self.child.stdin.flush()
