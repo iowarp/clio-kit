@@ -4,6 +4,16 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
 
 ## Unreleased
 
+- **paraview 3.3.11, a view opened before the first step waits for it**: in the
+  Xcompact3d wing take on a cluster, `open_view` opened the solver's ADIOS2 BP5
+  folder after the writer had made its first files but before its index existed.
+  ParaView's VTX reader failed to read it, and asked for data after that, it
+  ended the pvserver and the person's view. `open_view` now waits for a growing
+  source's first whole step in every form it reads: a BP output with no index
+  yet, an empty file or folder, a BP4 index with no step, or a file still being
+  written. A stream reader (the ADIOS2 VTX reader, Fides) that finds no step is
+  removed before anything asks it for data, growing or not, and `open_view` says
+  no step can be read yet.
 - **paraview 3.3.10, a step caught mid-write never takes the view down**: on the
   Xcompact3d wing runs on a cluster, the solver named each new step in its ADIOS2
   BP5 index before the pvserver's node saw all of that step's bytes on the shared

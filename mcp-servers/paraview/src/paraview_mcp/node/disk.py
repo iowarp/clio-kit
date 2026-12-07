@@ -352,9 +352,15 @@ def bp_view(path: str, settle: float = FILE_SETTLE) -> dict[str, Any] | None:
     None when ``path`` is not a BP5 folder. Otherwise the view's ``path`` (None
     when no view can be kept here, with ``why``), how many ``steps`` it shows of
     the ``written`` steps, why the next is ``held``, and a ``key`` that changes
-    whenever the view does."""
+    whenever the view does. A BP output whose index is not there yet, or cannot
+    be read yet, has no step to show: a reader that opens it then fails, and some
+    take ParaView down with them."""
     index_path = os.path.join(path, "md.idx")
-    if not os.path.isdir(path) or not _there(index_path, os.path.isfile):
+    if not os.path.isdir(path):
+        return None
+    if not _there(index_path, os.path.isfile):
+        if _bp_folder(path):
+            return {"path": None, "steps": 0, "held": "its index is not written yet"}
         return None
     try:
         handle = _open(index_path)
@@ -368,7 +374,11 @@ def bp_view(path: str, settle: float = FILE_SETTLE) -> dict[str, Any] | None:
         finally:
             os.close(handle)
     except OSError as exc:
-        return {"path": None, "why": f"its index cannot be read: {exc}"}
+        return {
+            "path": None,
+            "steps": 0,
+            "held": f"its index cannot be read yet: {exc}",
+        }
     index = b"".join(chunks)
     if len(index) >= 38 and index[37] != 5:
         return None
@@ -421,7 +431,14 @@ def bp_view(path: str, settle: float = FILE_SETTLE) -> dict[str, Any] | None:
                 os.fsync(stream.fileno())
             os.replace(temporary, mine)
     except OSError as exc:
-        return {"path": None, "why": f"no view can be kept in {VIEW_ROOT}: {exc}"}
+        # Read as it is, but still only once a step is whole.
+        return {
+            "path": None,
+            "steps": count,
+            "written": len(steps),
+            "held": held,
+            "why": f"no view can be kept in {VIEW_ROOT}: {exc}",
+        }
     return {
         "path": view,
         "steps": count,
@@ -456,9 +473,50 @@ def source_readiness(
     if not _there(path):
         return "it is not there yet", ("absent", _beside(path))
     view = bp_view(path, settle)
-    if view is not None and not view.get("steps") and view.get("held"):
-        return view["held"], key
-    return None, key
+    if view is not None:
+        if not view.get("steps") and view.get("held"):
+            return view["held"], key
+        if view.get("path") or view.get("steps"):
+            return None, key
+    return _in_place_reason(path, key, settle), key
+
+
+def _bp_folder(path: str) -> bool:
+    """Whether the folder at ``path`` is an ADIOS2 BP output: named so, or holding
+    a BP output's metadata or first data file."""
+    if os.path.basename(path.rstrip("/\\")).lower().endswith((".bp", ".bp4", ".bp5")):
+        return True
+    try:
+        names = set(os.listdir(path))
+    except OSError:
+        return False
+    return bool(names & {"md.0", "mmd.0", "data.0"})
+
+
+def _in_place_reason(path: str, key: Any, settle: float) -> str | None:
+    """Why a file or folder written in place (not a BP5 output read through its
+    view) cannot be read yet, or None. It needs something in it (a BP4 index needs
+    a step) and must have rested ``settle`` seconds, since a reader that opens it
+    part way fails or reads it short."""
+    if os.path.isdir(path):
+        if not key:
+            return "it holds no file yet"
+        index = _stat(os.path.join(path, "md.idx"))
+        if index is not None and index[0] <= BP5_HEADER:
+            return "no step is written yet"
+        stats = [stat for _name, stat in key if stat is not None]
+    elif key is None:
+        return "it is not there yet"
+    elif key[0] == 0:
+        return "it is still empty"
+    else:
+        stats = [key]
+    if settle <= 0:
+        return None
+    newest = max((stat[1] for stat in stats), default=0)
+    if (time.time_ns() - newest) / 1e9 >= settle or _quiet_for(path, key) >= settle:
+        return None
+    return "it is still being written"
 
 
 def _beside(path: str) -> Any:
