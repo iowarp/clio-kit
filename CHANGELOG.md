@@ -4,6 +4,17 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
 
 ## Unreleased
 
+- **paraview 3.3.10, a step caught mid-write never takes the view down**: on the
+  Xcompact3d wing runs on a cluster, the solver named each new step in its ADIOS2
+  BP5 index before the pvserver's node saw all of that step's bytes on the shared
+  file system. ParaView's reader re-opened the output, waited a few seconds,
+  failed, and ParaView crashed with it, ending the person's live view. A growing
+  BP5 output is now read through a view kept beside it (links to its files and
+  an index of its own) that names only the steps the pvserver's machine can read
+  whole. The person sees the last whole step and the next as it lands, and the
+  run's folder is never touched. A single file or folder written in place (a BP4
+  output, a NetCDF history) is re-read once it has been still for
+  `PARAVIEW_FILE_SETTLE` seconds, as file series already were.
 - **paraview 3.3.9, the person's view stays linked through long renders**: on
   the OpenSEMBA cluster pilots the node half's loop was held 15 to 25 s by
   renders, scripts and re-reads of a growing source over the relay's forward.
