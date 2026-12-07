@@ -10,7 +10,7 @@ import MCPDetail from '@site/src/components/MCPDetail';
   icon="🧊"
   category="Data Processing"
   description="See and measure 3D scientific data in ParaView, on this machine or over SSH, in a live view."
-  version="3.3.10"
+  version="3.3.11"
   actions={["open_view", "run_scene_script", "set_timestep", "watch_steps", "set_camera", "fit_camera", "inspect_selection", "measure_field", "measure_over_time", "capture", "export_artifact", "export_animation", "export_scene", "scene_state"]}
   platforms={["claude", "cursor", "vscode"]}
   keywords={["MCP", "ParaView", "trame", "visualization", "scientific", "3D", "SSH"]}

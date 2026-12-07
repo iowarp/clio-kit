@@ -53,6 +53,9 @@ schema-version = 1
 # 3.3.10 reads a growing ADIOS2 BP5 output through a view that names only the
 # steps the pvserver's machine can read whole, so a step caught mid-write never
 # takes ParaView down; a file or folder written in place is re-read once still.
+# 3.3.11 opens nothing before a growing source's first whole step (a BP output
+# with no index yet, an empty file or folder, a BP4 index with no step), and never
+# asks a stream reader that found no step for data, which ended ParaView 5.13.
 # slicer 1.0.0 is a new server: it slices STL, 3MF and STEP models with the
 # PrusaSlicer or OrcaSlicer already installed (never downloaded) and shows the
 # toolpaths layer by layer in an MCP Apps view (ui://slicer/layers).
@@ -182,7 +185,7 @@ node-hardware = "2.3.3"
 ocean = "1.0.0"
 pandas = "2.4.1"
 parallel-sort = "2.3.3"
-paraview = "3.3.10"
+paraview = "3.3.11"
 parquet = "2.3.1"
 pdf = "1.0.0"
 plot = "2.2.8"

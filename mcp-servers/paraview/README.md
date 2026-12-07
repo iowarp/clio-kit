@@ -320,7 +320,9 @@ the folder keeps changing, and says why it cannot be read once nothing has
 changed for 90 seconds. A file a pattern matches is read once it has been still
 for `PARAVIEW_FILE_SETTLE` seconds (default 5), so a reader does not open a file
 part written. A single file or a folder written in place (a BP4 output, a NetCDF
-history) is re-read once it has been still that long too.
+history) is opened once it has something in it (a BP4 index names a step, a file
+is not empty) and has been still that long, and re-read once it has been still
+that long too.
 
 A growing ADIOS2 BP5 output is never opened where the run writes it. The run
 names a step in its index (`md.idx`) before every node of a shared file system
@@ -332,11 +334,18 @@ the pvserver's machine can read whole (`md.0` holds the step's metadata, and eac
 `PARAVIEW_FILE_SETTLE` seconds, or at once when the writer has closed). The view
 moves on as each step lands, never drops a step it showed, and starts again when a
 rerun starts the index again. The person always sees the last whole step, and
-nothing in the run's folder changes. Views are kept under
+nothing in the run's folder changes. A BP output whose index is not written yet
+has no step either, so `open_view` waits for its first whole step whatever its
+writer has put in the folder. Views are kept under
 `~/.cache/clio-paraview/views` on the data's machine (`PARAVIEW_VIEW_DIR` sets
 another folder; with a pvserver of many nodes it must be one every node sees). A
 view that cannot be kept there is named in the server's log, and the output is
-then read as it is.
+then read as it is, still only once a step is whole.
+
+A reader that gives a stream's steps as its times (the ADIOS2 VTX reader, Fides)
+and finds none is never asked for data, growing or not: ParaView 5.13's VTX
+reader, asked after its first look failed, ends the pvserver. `open_view` removes
+the reader and says that no step can be read yet.
 
 ### A table that grows
 

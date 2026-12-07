@@ -24,6 +24,7 @@ following; a step chosen by the person or the agent ends the catch-up.
 from __future__ import annotations
 
 import difflib
+import re
 import time
 from collections.abc import Callable, Generator, Iterator
 from pathlib import Path
@@ -50,6 +51,10 @@ REPLAY_SLOW = 3.0
 #: data is on a joined pvserver: each measures the new step there, several round
 #: trips over what may be a slow link, while steps can land every few seconds.
 REMOTE_COLOUR_SECONDS = 15.0
+#: Readers that give a stream's steps as their times, so a reader of them with no
+#: time has no step to read. ParaView 5.13's ADIOS2 VTX reader, asked for data after
+#: its information pass failed, ends the server.
+STEP_READERS = re.compile(r"ADIOS2VTX|Fides")
 
 
 def reader_by_class(servermanager: Any, name: str) -> str | None:
@@ -411,12 +416,38 @@ class SourceGrowth:
         for key, value in (item.get("reader_properties") or {}).items():
             set_property(proxy, name or proxy.GetXMLName(), key, value)
         proxy.UpdatePipelineInformation()
+        if self._no_step(proxy):
+            # Its information pass failed or found no step: asking it for data
+            # would end the ParaView server (ParaView 5.13's ADIOS2 VTX reader
+            # dereferences a reader it never opened).
+            reader_name = proxy.GetXMLName()
+            self.simple.Delete(proxy)
+            raise CommandError(
+                "not_ready",
+                f"ParaView's {reader_name} found no step it can read in "
+                f"{item['path']} yet, so nothing was drawn from it. "
+                + (
+                    "open_view with growing set waits for one; call it again."
+                    if growing
+                    else "Call open_view again once a step is written, or set "
+                    "growing to follow it while it is written."
+                ),
+            )
         self._growth[item["id"]] = seen if growing else self.disk.disk_key(item["path"])
         if growing:
             source = self.readers.add(shared, proxy, self)
             self.readers.push(source, self, item["id"])
             self._read_at[item["id"]] = source.generation
         return proxy
+
+    @staticmethod
+    def _no_step(proxy: Any) -> bool:
+        """Whether a reader that gives a stream's steps as its times (``STEP_READERS``)
+        has none: its information pass failed, or nothing is written yet."""
+        if not STEP_READERS.search(proxy.GetXMLName() or ""):
+            return False
+        times = proxy.SMProxy.GetProperty("TimestepValues")
+        return times is not None and times.GetNumberOfElements() == 0
 
     def _point_reader(
         self,
@@ -624,9 +655,10 @@ class SourceGrowth:
             if not usable or usable == held:
                 return False
             files = [entry[0] for entry in usable]
-        elif view is not None and view.get("path"):
-            # The view moved on only once a step was whole.
-            usable = ("view", view["key"])
+        elif view is not None:
+            # The view moved on only once a step was whole. A view that cannot be
+            # kept now (its index unreadable for a moment) holds what it shows.
+            usable = ("view", view["key"]) if view.get("path") else held
             if usable == held or not view.get("steps"):
                 return False
             files = view["path"]
