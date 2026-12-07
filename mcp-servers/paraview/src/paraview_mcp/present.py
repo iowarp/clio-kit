@@ -416,6 +416,13 @@ def drawn_text(drawn: dict[str, Any] | None, shown: dict[str, Any] | None) -> st
                 "person's view yet. This capture and any other render made here do "
                 "not show that the person sees one."
             )
+        if not viewers:
+            parts.append(
+                "The viewer count is read live: a page that shows this view (the view "
+                "on screen in a CLIO window, or one reconnecting after a reload) counts "
+                "as soon as it connects, so read scene_state again before concluding "
+                "nobody sees it."
+            )
     return (" " + " ".join(parts)) if parts else ""
 
 

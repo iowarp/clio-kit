@@ -4,6 +4,13 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
 
 ## Unreleased
 
+- **paraview 3.3.12, a viewer count of 0 says it is read live**: in the Wing 2
+  take, `scene_state` read "0 viewer(s) connected" while no CLIO window showed the
+  view yet, and the agent could take one such read as final. With no viewer
+  connected, `open_view`, `scene_state` and `capture` now add that the count is
+  read live: a page that shows the view, or one reconnecting after a reload,
+  counts as soon as it connects, so the agent reads again before concluding
+  nobody sees it.
 - **paraview 3.3.11, a view opened before the first step waits for it**: in the
   Xcompact3d wing take on a cluster, `open_view` opened the solver's ADIOS2 BP5
   folder after the writer had made its first files but before its index existed.
