@@ -90,6 +90,14 @@ class LocalDisk:
         )
         return reason, key
 
+    def bp_view(
+        self, path: str, settle: float = disk.FILE_SETTLE
+    ) -> dict[str, Any] | None:
+        """A growing BP5 output's view, which holds only its whole steps
+        (``disk.bp_view``); None when ``path`` is not BP5."""
+        result: dict[str, Any] | None = self.call("bp_view", path=path, settle=settle)
+        return result
+
 
 class ServerDisk(LocalDisk):
     """The data is on the joined pvserver's machine.

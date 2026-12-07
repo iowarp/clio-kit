@@ -319,7 +319,24 @@ yet, or no file of its pattern has stopped changing, `open_view` waits as long a
 the folder keeps changing, and says why it cannot be read once nothing has
 changed for 90 seconds. A file a pattern matches is read once it has been still
 for `PARAVIEW_FILE_SETTLE` seconds (default 5), so a reader does not open a file
-part written.
+part written. A single file or a folder written in place (a BP4 output, a NetCDF
+history) is re-read once it has been still that long too.
+
+A growing ADIOS2 BP5 output is never opened where the run writes it. The run
+names a step in its index (`md.idx`) before every node of a shared file system
+sees all of that step's bytes, and a reader that opens the output then fails and
+takes ParaView down with it. So the reader opens a view of the output instead: a
+folder of links to its files and an index of its own that names only the steps
+the pvserver's machine can read whole (`md.0` holds the step's metadata, and each
+`data.N` its data; the last chunk written counts once its file has been still for
+`PARAVIEW_FILE_SETTLE` seconds, or at once when the writer has closed). The view
+moves on as each step lands, never drops a step it showed, and starts again when a
+rerun starts the index again. The person always sees the last whole step, and
+nothing in the run's folder changes. Views are kept under
+`~/.cache/clio-paraview/views` on the data's machine (`PARAVIEW_VIEW_DIR` sets
+another folder; with a pvserver of many nodes it must be one every node sees). A
+view that cannot be kept there is named in the server's log, and the output is
+then read as it is.
 
 ### A table that grows
 

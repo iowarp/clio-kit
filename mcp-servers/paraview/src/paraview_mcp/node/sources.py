@@ -8,9 +8,12 @@ file name.
 For a growing source the engine watches what is on disk: the files a pattern
 matches, a file's size and time, or the entries of a folder (an ADIOS2 BP
 output is a folder). When that changes it re-reads the reader's time list. A
-view following the latest step moves to it; a view parked on a step stays
-there and reports how many newer steps exist. ``steps`` lists the steps with
-when each was first seen, so a caller can report each new one.
+growing BP5 output is read through a view that names only its whole steps
+(``disk.bp_view``); a file or folder written in place is re-read once it has
+rested ``FILE_SETTLE`` seconds. A view following the latest step moves to it; a
+view parked on a step stays there and reports how many newer steps exist.
+``steps`` lists the steps with when each was first seen, so a caller can report
+each new one.
 
 A growing source opened once it already has steps catches up: when a view
 first connects, it shows the first step, plays forward a few steps a second,
@@ -292,6 +295,25 @@ class SourceGrowth:
             raise CommandError("not_found", f"There is no file at {path}.")
         return files
 
+    def _view(self, item: dict[str, Any]) -> dict[str, Any] | None:
+        """For a growing ADIOS2 BP5 output, the view of it the reader opens: only
+        its whole steps (``disk.bp_view``). None for any other source, or where no
+        view can be kept (the output is then read as it is, as before)."""
+        settle = 0.0 if self._ended_read else FILE_SETTLE
+        view = self.disk.bp_view(item["path"], settle)
+        if view is None:
+            return None
+        if not view.get("steps") and view.get("held"):
+            raise CommandError(
+                "not_ready",
+                f"{item['path']} has no whole step yet: {view['held']}. "
+                "open_view with growing set waits for one; call it again.",
+            )
+        if not view.get("path"):
+            print(f"reading {item['path']} as it is: {view.get('why')}", flush=True)
+            return None
+        return view
+
     def _settled(self, item: dict[str, Any], look: dict[str, Any]) -> tuple[Any, ...]:
         """The entries of a growing pattern's ``disk.series`` look to read: every file
         it matches but those changed in the last ``FILE_SETTLE`` seconds, which a
@@ -352,6 +374,9 @@ class SourceGrowth:
         else:
             files = self._files(item)
             seen = self.disk.disk_key(item["path"]) if growing else None
+            view = self._view(item) if growing else None
+            if view is not None:
+                files, seen = view["path"], ("view", view["key"])
         name = item.get("reader")
         if not name:
             proxy = self.simple.OpenDataFile(files)
@@ -569,10 +594,18 @@ class SourceGrowth:
         the re-read are separate stages."""
         series = is_pattern(item["path"])
         look: dict[str, Any] = {}
+        view: dict[str, Any] | None = None
+        held = self._growth.get(item["id"])
         with LEDGER.phase("disk"):
             if series:
                 look = self.disk.series(item["path"])
                 key = look.get("key")
+            elif isinstance(held, tuple) and held[:1] == ("view",):
+                # A BP5 output read through its view: one look moves the view on
+                # and says what is written.
+                settle = 0.0 if self._ended_read else FILE_SETTLE
+                view = self.disk.bp_view(item["path"], settle)
+                key = view and (view.get("written"), view.get("key"))
             else:
                 key = self.disk.disk_key(item["path"])
         if key != self._disk_seen.get(item["id"], self):
@@ -588,11 +621,27 @@ class SourceGrowth:
             # A file still being written stays out until it settles; the reader
             # is re-read when the files it can have change.
             usable = self._settled(item, look)
-            if not usable or usable == self._growth.get(item["id"]):
+            if not usable or usable == held:
                 return False
             files = [entry[0] for entry in usable]
+        elif view is not None and view.get("path"):
+            # The view moved on only once a step was whole.
+            usable = ("view", view["key"])
+            if usable == held or not view.get("steps"):
+                return False
+            files = view["path"]
         else:
-            if key == self._growth.get(item["id"]):
+            if key == held:
+                return False
+            # Written in place (one file, or a folder such as a BP4 output): read
+            # once it has rested, since a reader that opens it part way fails or
+            # reads it short. The run's end reads it at once.
+            now = time.monotonic()
+            rest = self._quiet.setdefault(item["id"], {})
+            first = rest.get("")
+            if first is None or first[0] != key:
+                rest[""] = first = (key, now)
+            if not self._ended_read and now - first[1] < FILE_SETTLE:
                 return False
             usable = key
             files = self._files(item)

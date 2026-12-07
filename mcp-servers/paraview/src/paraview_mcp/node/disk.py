@@ -26,6 +26,7 @@ growing source looks unchanged for minutes.
 from __future__ import annotations
 
 import glob
+import hashlib
 import os
 import time
 from typing import Any
@@ -81,7 +82,11 @@ def refresh_for(op: str, args: dict[str, Any]) -> list[str]:
     path = args.get("path")
     if op == "expand" or not isinstance(path, str) or not path:
         return []
-    return refresh(path)
+    listed = refresh(path)
+    if op == "bp_view":
+        # Each rank's reader opens the view, not the output.
+        listed += refresh(_view_dir(path), depth=0)
+    return listed
 
 
 def _relist(path: str) -> None:
@@ -170,6 +175,262 @@ def fresh_files(key: Any, now: int, settle: float = FILE_SETTLE) -> set[str]:
     return fresh
 
 
+#: BP5's index (``md.idx``): a 64-byte header, then records of a one-byte kind, a
+#: little-endian u64 length and that many bytes. A writer map ("w") gives each
+#: writer rank's subfile (``data.N``); a step ("s") gives the step's metadata
+#: extent in ``md.0`` and, per writer, its flushed data chunks (start, size) and
+#: the start of its last chunk, whose size only ``md.0`` holds.
+BP5_HEADER = 64
+BP5_WRITER_MAP = ord("w")
+BP5_STEP = ord("s")
+#: Where the views of growing BP5 outputs are kept on the data's machine; the
+#: reader opens a view, never the output itself (see ``bp_view``).
+VIEW_ROOT = os.environ.get("PARAVIEW_VIEW_DIR") or os.path.join(
+    os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache"),
+    "clio-paraview",
+    "views",
+)
+#: Files and when this machine first saw them as they are, to tell a file still
+#: being written from one at rest (this module stays loaded in a pvserver).
+_QUIET: dict[str, tuple[Any, float]] = {}
+
+
+def _quiet_for(path: str, stat: Any) -> float:
+    """Seconds this machine has seen ``path`` unchanged (``stat`` is its look now)."""
+    now = time.monotonic()
+    seen = _QUIET.get(path)
+    if seen is None or seen[0] != stat:
+        _QUIET[path] = (stat, now)
+        return 0.0
+    return now - seen[1]
+
+
+def bp5_records(index: bytes) -> list[dict[str, Any]] | None:
+    """The step records of a BP5 ``md.idx``, each with where it ends in the index;
+    None when this is not a little-endian BP5 index this reading understands. A
+    record cut short at the end (the writer is part way through it) is left out."""
+    if len(index) < BP5_HEADER or index[37] != 5 or index[36] != 0:
+        return None
+    position = BP5_HEADER
+    subfiles: list[int] = []
+    steps: list[dict[str, Any]] = []
+    while position + 9 <= len(index):
+        kind = index[position]
+        length = int.from_bytes(index[position + 1 : position + 9], "little")
+        body = position + 9
+        if body + length > len(index):
+            break
+        words = [
+            int.from_bytes(index[i : i + 8], "little")
+            for i in range(body, body + length, 8)
+        ]
+        if kind == BP5_WRITER_MAP:
+            if len(words) < 3 or len(words) != 3 + words[0]:
+                return None
+            subfiles = words[3:]
+        elif kind == BP5_STEP:
+            if len(words) < 3:
+                return None
+            writers = len(subfiles) or 1
+            flushes = words[2]
+            if len(words) != 3 + (2 * flushes + 1) * writers:
+                return None
+            chunks: list[tuple[int, int, int | None]] = []
+            at = 3
+            for writer in range(writers):
+                subfile = subfiles[writer] if subfiles else 0
+                for _ in range(flushes):
+                    chunks.append((subfile, words[at], words[at + 1]))
+                    at += 2
+                chunks.append((subfile, words[at], None))
+                at += 1
+            steps.append(
+                {
+                    "end": body + length,
+                    "metadata": words[0] + words[1],
+                    "chunks": chunks,
+                }
+            )
+        else:
+            return None
+        position = body + length
+    return steps
+
+
+def _complete_steps(
+    folder: str, steps: list[dict[str, Any]], settle: float, closed: bool = False
+) -> tuple[int, str | None]:
+    """How many of ``steps``, in order, this machine can read whole, and why the next
+    one is held. A step is whole once ``md.0`` holds its metadata and each subfile
+    holds its data. A chunk whose size the index lacks ends where the next chunk of
+    that subfile starts; the last one written is taken as whole once its subfile has
+    rested ``settle`` seconds, or at once when the writer has ``closed``."""
+    if closed:
+        settle = 0.0
+    sizes: dict[str, int | None] = {}
+
+    def size(name: str) -> int | None:
+        if name not in sizes:
+            stat = _stat(os.path.join(folder, name))
+            sizes[name] = None if stat is None else stat[0]
+            if stat is not None:
+                quiet = _quiet_for(os.path.join(folder, name), stat)
+                sizes[name + "#quiet"] = int(quiet * 1000)
+        return sizes[name]
+
+    starts: dict[int, list[int]] = {}
+    for step in steps:
+        for subfile, start, _size in step["chunks"]:
+            starts.setdefault(subfile, []).append(start)
+    for values in starts.values():
+        values.sort()
+    # Every file is looked at now, so each one's rest is timed from this look.
+    for subfile in starts:
+        size(f"data.{subfile}")
+    metadata = size("md.0")
+    meta_types = size("mmd.0")
+    if meta_types is not None and (sizes.get("mmd.0#quiet") or 0) < settle * 1000:
+        return 0, "its first step's types are still being written"
+    for count, step in enumerate(steps):
+        if metadata is None or metadata < step["metadata"]:
+            return count, f"step {count + 1}'s metadata is not all here yet"
+        for subfile, start, length in step["chunks"]:
+            name = f"data.{subfile}"
+            have = size(name)
+            if length is not None:
+                end, rests = start + length, False
+            else:
+                later = [s for s in starts[subfile] if s > start]
+                end, rests = (later[0], False) if later else (start, True)
+            if have is None or have < end:
+                return count, f"step {count + 1}'s data is not all here yet"
+            if rests and (sizes.get(name + "#quiet") or 0) < settle * 1000:
+                return count, f"step {count + 1}'s data is still being written"
+    return len(steps), None
+
+
+def _link(target: str, link: str) -> None:
+    """``link`` names ``target``: a symbolic link, or a hard link where a symbolic
+    one needs a privilege (Windows)."""
+    try:
+        os.symlink(target, link)
+    except (OSError, NotImplementedError):
+        os.link(target, link)
+
+
+def _linked(target: str, link: str) -> bool:
+    if os.path.islink(link):
+        return os.readlink(link) == target
+    try:
+        return os.path.samefile(target, link)
+    except OSError:
+        return False
+
+
+def _view_dir(path: str) -> str:
+    """Where ``bp_view`` keeps the view of the BP output at ``path``: under
+    ``VIEW_ROOT``, in a folder named as the output so a reader picked by name
+    still fits. ``VIEW_ROOT`` must be a folder every pvserver rank sees (home)."""
+    real = os.path.realpath(path)
+    name = os.path.basename(real.rstrip(os.sep)) or "data"
+    digest = hashlib.sha256(real.encode("utf-8")).hexdigest()[:16]
+    return os.path.join(VIEW_ROOT, digest, name)
+
+
+def bp_view(path: str, settle: float = FILE_SETTLE) -> dict[str, Any] | None:
+    """A growing ADIOS2 BP5 output as a reader can open it while it is written.
+
+    A BP5 reader opens a folder by its index: each step the index names, it reads
+    from ``md.0`` and the data files. A writer on another node adds a step to the
+    index before this machine sees all that step's bytes (shared file systems
+    write files back in no set order), and a reader that opens the folder then
+    waits a few seconds and fails, which takes ParaView down with it. So the
+    reader opens a view instead: a folder of links to the output's files and an
+    index of its own that names only the steps this machine can read whole
+    (``_complete_steps``). The view moves on as each step lands.
+
+    None when ``path`` is not a BP5 folder. Otherwise the view's ``path`` (None
+    when no view can be kept here, with ``why``), how many ``steps`` it shows of
+    the ``written`` steps, why the next is ``held``, and a ``key`` that changes
+    whenever the view does."""
+    index_path = os.path.join(path, "md.idx")
+    if not os.path.isdir(path) or not _there(index_path, os.path.isfile):
+        return None
+    try:
+        handle = _open(index_path)
+        try:
+            chunks = []
+            while True:
+                chunk = os.read(handle, 1 << 20)
+                if not chunk:
+                    break
+                chunks.append(chunk)
+        finally:
+            os.close(handle)
+    except OSError as exc:
+        return {"path": None, "why": f"its index cannot be read: {exc}"}
+    index = b"".join(chunks)
+    if len(index) >= 38 and index[37] != 5:
+        return None
+    if len(index) < BP5_HEADER:
+        return {"path": None, "steps": 0, "held": "its index is still being started"}
+    steps = bp5_records(index)
+    if steps is None:
+        return {"path": None, "why": "its index is not one this view can read"}
+    # Byte 39: the writer still has the output open.
+    closed = len(index) >= 40 and index[39] == 0
+    count, held = _complete_steps(path, steps, settle, closed)
+    if not steps:
+        held = "no step is written yet"
+    real = os.path.realpath(path)
+    view = _view_dir(path)
+    mine = os.path.join(view, "md.idx")
+    try:
+        with open(mine, "rb") as stream:
+            shown = stream.read()
+    except OSError:
+        shown = b""
+    # A step the view showed stays shown while the same run writes on (its index
+    # goes on from what the view holds), even when a later look holds it back.
+    if len(shown) > BP5_HEADER and index[BP5_HEADER:].startswith(shown[BP5_HEADER:]):
+        count = max(count, sum(1 for step in steps if step["end"] <= len(shown)))
+    cut = index[: steps[count - 1]["end"]] if count else index[:BP5_HEADER]
+    try:
+        os.makedirs(view, exist_ok=True)
+        entries = set(os.listdir(path))
+        for entry in os.listdir(view):
+            if (
+                entry != "md.idx"
+                and entry not in entries
+                and not entry.startswith("md.idx.")
+            ):
+                os.remove(os.path.join(view, entry))
+        for entry in entries:
+            target = os.path.join(real, entry)
+            link = os.path.join(view, entry)
+            if entry == "md.idx" or not os.path.isfile(target) or _linked(target, link):
+                continue
+            if os.path.lexists(link):
+                os.remove(link)
+            _link(target, link)
+        if shown != cut:
+            temporary = f"{mine}.{os.getpid()}.{time.monotonic_ns()}"
+            with open(temporary, "wb") as stream:
+                stream.write(cut)
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(temporary, mine)
+    except OSError as exc:
+        return {"path": None, "why": f"no view can be kept in {VIEW_ROOT}: {exc}"}
+    return {
+        "path": view,
+        "steps": count,
+        "written": len(steps),
+        "held": held,
+        "key": [count, len(cut)],
+    }
+
+
 def files(path: str) -> list[str] | str | None:
     """The file (or folder) ``path`` names, or the sorted files its pattern matches;
     None when there is none."""
@@ -194,6 +455,9 @@ def source_readiness(
         return None, key
     if not _there(path):
         return "it is not there yet", ("absent", _beside(path))
+    view = bp_view(path, settle)
+    if view is not None and not view.get("steps") and view.get("held"):
+        return view["held"], key
     return None, key
 
 
@@ -219,6 +483,8 @@ def dispatch(op: str, args: dict[str, Any]) -> Any:
         return files(args["path"])
     if op == "series":
         return series(args["path"])
+    if op == "bp_view":
+        return bp_view(args["path"], float(args.get("settle", FILE_SETTLE)))
     if op == "source_readiness":
         return list(
             source_readiness(
