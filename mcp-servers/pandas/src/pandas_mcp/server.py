@@ -48,6 +48,7 @@ from .implementation.filtering import filter_data
 from .implementation.validation import validate_data, hypothesis_testing
 from .implementation.aggregate import aggregate
 from .implementation.size_guard import guard_records_payload
+from .path_policy import AllowedRootsMiddleware
 
 
 # --- Structured result shapes (drive real MCP outputSchema declarations) ----
@@ -583,11 +584,9 @@ class ProfileCsvResult(TypedDict):
     message: str
 
 
-# Set up logging
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
-# Initialize FastMCP server instance
 mcp: FastMCP = FastMCP(
     "pandas",
     version="2.4.1",  # keep equal to clio-server.toml (tests/test_release_regressions.py)
@@ -602,6 +601,7 @@ mcp: FastMCP = FastMCP(
         "write CSV files beside the input and return only a 5-row preview; read "
         "output_file for the full result."
     ),
+    middleware=[AllowedRootsMiddleware()],  # file paths stay in the allowed folders
 )
 
 
@@ -619,10 +619,8 @@ def _checked(result: dict) -> Any:
     return result
 
 
-# ===============================================================================
-# DATA I/O TOOLS
-# ===============================================================================
-
+# ========================================================================# DATA I/O TOOLS
+# ========================================================================
 
 _LOAD_DATA_ROW_CAP = 100
 
@@ -932,10 +930,8 @@ async def save_data_tool(
         raise ToolError(f"Data saving error: {e}") from e
 
 
-# ===============================================================================
-# STATISTICAL ANALYSIS TOOLS
-# ===============================================================================
-
+# ========================================================================# STATISTICAL ANALYSIS TOOLS
+# ========================================================================
 
 @mcp.tool(
     name="statistical_summary",
@@ -1041,10 +1037,8 @@ async def hypothesis_testing_tool(
         raise ToolError(f"Hypothesis testing error: {e}") from e
 
 
-# ===============================================================================
-# DATA CLEANING TOOLS
-# ===============================================================================
-
+# ========================================================================# DATA CLEANING TOOLS
+# ========================================================================
 
 @mcp.tool(
     name="handle_missing_data",
@@ -1118,10 +1112,8 @@ async def clean_data_tool(
         raise ToolError(f"Data cleaning error: {e}") from e
 
 
-# ===============================================================================
-# DATA TRANSFORMATION TOOLS
-# ===============================================================================
-
+# ========================================================================# DATA TRANSFORMATION TOOLS
+# ========================================================================
 
 @mcp.tool(
     name="groupby_operations",
@@ -1332,10 +1324,8 @@ async def pivot_table_tool(
         raise ToolError(f"Pivot table error: {e}") from e
 
 
-# ===============================================================================
-# TIME SERIES TOOLS
-# ===============================================================================
-
+# ========================================================================# TIME SERIES TOOLS
+# ========================================================================
 
 @mcp.tool(
     name="time_series_operations",
@@ -1375,10 +1365,8 @@ async def time_series_operations_tool(
         raise ToolError(f"Time series operations error: {e}") from e
 
 
-# ===============================================================================
-# DATA VALIDATION TOOLS
-# ===============================================================================
-
+# ========================================================================# DATA VALIDATION TOOLS
+# ========================================================================
 
 @mcp.tool(
     name="validate_data",
@@ -1409,10 +1397,8 @@ async def validate_data_tool(
         raise ToolError(f"Data validation error: {e}") from e
 
 
-# ===============================================================================
-# DATA FILTERING TOOLS
-# ===============================================================================
-
+# ========================================================================# DATA FILTERING TOOLS
+# ========================================================================
 
 @mcp.tool(
     name="filter_data",
@@ -1454,10 +1440,8 @@ async def filter_data_tool(
     return cast(FilterDataResult, result)
 
 
-# ===============================================================================
-# MEMORY OPTIMIZATION TOOLS
-# ===============================================================================
-
+# ========================================================================# MEMORY OPTIMIZATION TOOLS
+# ========================================================================
 
 @mcp.tool(
     name="optimize_memory",
@@ -1490,10 +1474,8 @@ async def optimize_memory_tool(
         raise ToolError(f"Memory optimization error: {e}") from e
 
 
-# ===============================================================================
-# DATA PROFILING TOOLS
-# ===============================================================================
-
+# ========================================================================# DATA PROFILING TOOLS
+# ========================================================================
 
 @mcp.tool(
     name="profile_data",
@@ -1565,10 +1547,8 @@ async def profile_csv_tool(
         raise ToolError(f"CSV profiling error: {e}") from e
 
 
-# ===============================================================================
-# RESOURCES
-# ===============================================================================
-
+# ========================================================================# RESOURCES
+# ========================================================================
 
 @mcp.resource("pandas://capabilities")
 def pandas_capabilities() -> dict:
@@ -1585,10 +1565,8 @@ def pandas_capabilities() -> dict:
     }
 
 
-# ===============================================================================
-# PROMPTS
-# ===============================================================================
-
+# ========================================================================# PROMPTS
+# ========================================================================
 
 @mcp.prompt()
 def analyze_dataset(file_path: str) -> list[Message]:
