@@ -10,6 +10,7 @@ from typing_extensions import TypedDict
 import traceback
 
 from .data_io import json_safe_records
+from .row_filter import filter_rows
 
 
 class GroupByInfo(TypedDict):
@@ -80,7 +81,7 @@ def groupby_operations(
         # Apply filter if provided
         if filter_condition:
             try:
-                df = df.query(filter_condition)
+                df = filter_rows(df, filter_condition)
             except Exception as e:
                 return {
                     "success": False,
