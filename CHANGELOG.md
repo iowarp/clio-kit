@@ -63,6 +63,11 @@ them. Each entry below names the setting that restores the old behaviour.
   2.3.3, arxiv 2.2.9, chronolog 2.0.7, compression 2.2.9, darshan 2.2.9, lmod
   3.0.5, node-hardware 2.3.4, parquet 2.3.2, seismology 2.3.5, slurm 3.1.2,
   spack 3.0.1 and terrain 2.3.1.
+- **Locked dependencies carry current security fixes**: the 28 server locks
+  and clio-agentic-search's lock that held filelock 4.2.12 take 4.3.3, and web
+  takes lxml-html-clean 0.4.7. PyTables has no fixed release for its HDF5
+  attribute unpickling (CVE-2026-134019); pandas only writes HDF5, so its audit
+  lists that advisory as reviewed.
 - **paraview 3.3.12, a viewer count of 0 says it is read live**: in the Wing 2
   take, `scene_state` read "0 viewer(s) connected" while no CLIO window showed the
   view yet, and the agent could take one such read as final. With no viewer
