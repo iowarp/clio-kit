@@ -25,7 +25,7 @@ load_dotenv()
 # Initialize MCP server
 mcp: FastMCP = FastMCP(
     "parallel-sort",
-    version="2.3.3",
+    version="2.3.4",
     instructions=(
         "Sorts large files using parallel algorithms. "
         "Configure sort parameters, execute sorts with progress tracking, and verify results."

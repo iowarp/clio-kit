@@ -979,7 +979,7 @@ requires-dist = [
 
 [[package]]
 name = "jarvis-mcp"
-version = "3.7.7"
+version = "3.7.8"
 source = { editable = "." }
 dependencies = [
     { name = "authlib" },

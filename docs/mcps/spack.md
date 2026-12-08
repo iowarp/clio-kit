@@ -10,7 +10,7 @@ import MCPDetail from '@site/src/components/MCPDetail';
   icon="🛠️"
   category="Utilities"
   description="Structured Spack discovery and installation tools for scientific agents"
-  version="3.0.0"
+  version="3.0.1"
   actions={["spack_find", "spack_locate", "spack_search", "spack_info", "spack_site_query"]}
   platforms={["claude", "cursor", "vscode"]}
   keywords={[]}

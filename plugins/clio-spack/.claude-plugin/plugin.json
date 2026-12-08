@@ -1,7 +1,7 @@
 {
   "name": "clio-spack",
   "description": "Structured Spack discovery and installation tools for scientific agents",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "author": {
     "name": "IoWarp Team - Gnosis Research Center",
     "email": "grc@illinoistech.edu",

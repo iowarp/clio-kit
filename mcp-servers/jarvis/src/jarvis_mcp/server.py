@@ -358,7 +358,7 @@ load_dotenv()
 # Initialize FastMCP server instance
 mcp: FastMCP = FastMCP(
     "jarvis",
-    version="3.7.7",
+    version="3.7.8",
     instructions=(
         "Manages JARVIS data pipelines for scientific computing. "
         "Create, configure, monitor, and manage data processing pipelines."

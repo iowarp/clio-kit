@@ -2,8 +2,67 @@
 
 All notable user-facing changes to CLIO Kit are documented here, newest first.
 
-## Unreleased
+## 2.14.0 - 2026-12-08
 
+Agents can now watch a run as it happens and know what the person sees:
+paraview opens a live view on a source that is still being written, joins a
+pvserver inside a cluster job, follows each new step and reports which frame
+the person was shown. A new clio-core-skills collection teaches agents to
+compose and extend CLIO Core. Tools that reach files, hosts or the network are
+held to safe defaults, tools that run a package's code ask before they run, and
+a slow remote fails with a typed error inside a bounded time. This release also
+carries the changes prepared as 2.13.1, which was never tagged.
+
+Behaviour changes to check before upgrading: pandas and parallel-sort open
+files only under allowed folders, servers started with HTTP transport listen on
+127.0.0.1, web, geo and clio-agentic-search refuse private or unlisted hosts by
+default, and a few tools lost `readOnlyHint`, so clients ask before running
+them. Each entry below names the setting that restores the old behaviour.
+
+- **pandas 2.4.2 and parallel-sort 2.3.4 open files only in allowed folders**:
+  a tool's file paths must be under the server's working directory, under
+  `CLIO_KIT_ARTIFACTS` when it is set, or under the folders listed in
+  `PANDAS_MCP_ALLOWED_ROOTS` or `PARALLEL_SORT_MCP_ALLOWED_ROOTS` (separated by
+  `:` on Linux and macOS, `;` on Windows). Hidden files and folders below them
+  are not opened, and a path outside them, including through a symbolic link,
+  is refused before the tool runs. List your data folders in the variable to
+  keep reading them (#442).
+- **pandas filters rows without `DataFrame.query` and no longer reads HDF5**:
+  row filters, including the size guard's narrowing of a large file, run
+  through the server's own comparison parser, so a filter can no longer run
+  Python (#438). `read_hdf` can run code stored in the file, so pandas refuses
+  HDF5 and points to the hdf5 server (#441).
+- **HTTP transport listens on 127.0.0.1 by default**: a server started with
+  `--transport http` binds loopback instead of `0.0.0.0`. Pass
+  `--host 0.0.0.0` to serve other machines (#439).
+- **web 2.1.7 and geo 2.4.2 reach only public hosts**: `fetch` checks the
+  address where it connects, so other spellings of a private address and names
+  that resolve to one are refused, and each redirect is checked again
+  (`WEB_ALLOW_PRIVATE_HOSTS` allows them) (#444). geo's `query_arcgis_features`
+  refuses loopback and private hosts unless `GEO_ALLOW_PRIVATE_HOSTS` is set,
+  does not follow redirects to another host, and no longer claims to be
+  read-only, since it writes a GeoJSON file (#443).
+- **ndp 2.2.11, one time budget per request**: an NDP request and its retries
+  share `NDP_REQUEST_BUDGET_S` (default 30 s). A remote that does not answer
+  fails at once with a typed `remote_timeout` error that names the URL and the
+  variable that sets it; connection failures and HTTP 5xx are retried only
+  while the budget lasts. A hung endpoint used to take 93 s or more and end
+  with an untyped error (#393).
+- **hdf5 2.3.2 parses batch-read slices**: slice text in a batch read is parsed
+  instead of evaluated (#437).
+- **jarvis 3.7.8 refuses step config keys that collide with the step tools'
+  own arguments**, such as `target`, instead of silently taking one of the two
+  (#391).
+- **plot 2.2.9 applies `max_rows` while reading**: `plot_timeseries` stops
+  reading at `max_rows` and says when the series was truncated (#392).
+- **clio-agentic-search closes CORS by default and checks the Host header**:
+  set `CLIO_CORS_ORIGINS` to allow browser origins and `CLIO_ALLOWED_HOSTS` to
+  accept names besides loopback; when `CLIO_API_TOKEN` is set, every request
+  except `/health` must send it as a bearer token (#445).
+- **Servers whose HTTP transport changed** also take a patch release: adios
+  2.3.3, arxiv 2.2.9, chronolog 2.0.7, compression 2.2.9, darshan 2.2.9, lmod
+  3.0.5, node-hardware 2.3.4, parquet 2.3.2, seismology 2.3.5, slurm 3.1.2,
+  spack 3.0.1 and terrain 2.3.1.
 - **paraview 3.3.12, a viewer count of 0 says it is read live**: in the Wing 2
   take, `scene_state` read "0 viewer(s) connected" while no CLIO window showed the
   view yet, and the agent could take one such read as final. With no viewer
@@ -133,7 +192,7 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
 
 - **paraview 3.3.1, view descriptors with `geometry`**: the vendored
   `clio.view-descriptor.v1` schema is clio-jarvis's at da4a68a5 (SHA-256
-  d48f3b4bâ€¦0829), the copy clio-relay 2.0.0a101 checks served descriptors
+  d48f3b4b…0829), the copy clio-relay 2.0.0a101 checks served descriptors
   against, so a descriptor relay passes on with a `geometry` list (surface
   files such as a body's STL, each with an optional label and `visible`) is one
   `open_view` documents and takes: each surface opens beside the data as its own
@@ -157,8 +216,6 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
   series is followed as any source is: re-read when what is on disk changes,
   with a pattern's files read once they have settled. Reading a finished BP
   output is unchanged.
-
-## 2.13.1 - 2026-11-25
 
 - **jarvis: three pipeline tools now ask before they run**: `load_pipeline`,
   `export_pipeline` and `get_pkg_config` no longer carry `readOnlyHint`.
@@ -480,7 +537,7 @@ I/O profiler) to a target application using jarvis-cd's own directional
 `interceptors` mechanism: the target names its interceptor, recognition is
 by package type rather than name or position, and the interceptor's
 environment injection follows jarvis-cd's real lifecycle. This also fixes a
-real ordering defect â€” the kit previously called `configure()` eagerly,
+real ordering defect — the kit previously called `configure()` eagerly,
 while jarvis-cd's lifecycle only calls `modify_env()`, so interceptor
 environments never reached the launched processes.
 
@@ -516,7 +573,7 @@ enum gains `frame` (for scientific output files like `.h5`, `.dcd`, `.vtk`,
 trajectory/checkpoint frames) alongside the execution-output declarations
 above. No tool is renamed, removed, or gains a required field. Every prior
 contract revision (down to `clio-kit-jarvis-user-v3`) remains loadable by
-exact identifier â€” nothing already deployed is invalidated by this bump.
+exact identifier — nothing already deployed is invalidated by this bump.
 
 This release also closes a gap where a kit build could be asked to load the
 `clio-kit-jarvis-user-v3.7` contract family and not recognize it. The kit now

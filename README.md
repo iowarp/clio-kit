@@ -466,45 +466,45 @@ distinct `not_installed` semantic, while real Spack failures remain errors.
 
 | 📦 **Package** | 📌 **Ver** | 🔧 **System** | 📋 **Description** | ⚡ **Install Command** |
 |:---|:---:|:---:|:---|:---|
-| **`adios`** | 2.3.2 | Data I/O | Read data using ADIOS2 engine | `clio-kit mcp-server adios` |
-| **`arxiv`** | 2.2.8 | Research | Fetch research papers from ArXiv | `clio-kit mcp-server arxiv` |
+| **`adios`** | 2.3.3 | Data I/O | Read data using ADIOS2 engine | `clio-kit mcp-server adios` |
+| **`arxiv`** | 2.2.9 | Research | Fetch research papers from ArXiv | `clio-kit mcp-server arxiv` |
 | **`ase`** | 1.0.0 | Chemistry | Molecular energies, optimizations, vibrations, thermochemistry and IR with xTB, MACE, UMA, NWChem or ORCA | `clio-kit mcp-server ase` |
 | **`avogadro`** | 1.0.0 | Chemistry | Build and edit structures in Avogadro 2, streamed into a view; edits and selections come back as files | `clio-kit mcp-server avogadro` |
-| **`chronolog`** | 2.0.6 | Logging | Log and retrieve data from ChronoLog | `clio-kit mcp-server chronolog` |
-| **`compression`** | 2.2.8 | Utilities | File compression with gzip | `clio-kit mcp-server compression` |
-| **`darshan`** | 2.2.8 | Performance | I/O performance trace analysis | `clio-kit mcp-server darshan` |
+| **`chronolog`** | 2.0.7 | Logging | Log and retrieve data from ChronoLog | `clio-kit mcp-server chronolog` |
+| **`compression`** | 2.2.9 | Utilities | File compression with gzip | `clio-kit mcp-server compression` |
+| **`darshan`** | 2.2.9 | Performance | I/O performance trace analysis | `clio-kit mcp-server darshan` |
 | **`decimer`** | 1.0.0 | Chemistry | Read a drawn chemical structure from an image as SMILES (DECIMER) | `clio-kit mcp-server decimer` |
 | **`earthdata`** | 1.0.0 | Earth Science | Search and download NASA Earthdata datasets (runs earthdata-mcp-server 0.6.0) | `clio-kit mcp-server earthdata` |
 | **`fdmnes`** | 1.0.0 | Spectroscopy | XANES spectra of crystals and molecules with FDMNES; normalize and compare spectra | `clio-kit mcp-server fdmnes` |
-| **`geo`** | 2.4.1 | Geospatial | Render GeoJSON vector layers with basemaps | `clio-kit mcp-server geo` |
+| **`geo`** | 2.4.2 | Geospatial | Render GeoJSON vector layers with basemaps | `clio-kit mcp-server geo` |
 | **`geoprocess`** | 1.0.0 | Geospatial | Reproject, clip, overlay, zonal statistics and raster differences | `clio-kit mcp-server geoprocess` |
 | **`geoservices`** | 1.1.0 | Geospatial | Fetch ArcGIS, OGC, STAC, remote raster and lidar data by region | `clio-kit mcp-server geoservices` |
 | **`graspa`** | 1.0.0 | Chemistry | Gas adsorption uptake in MOFs and zeolites by GCMC with gRASPA; rank frameworks | `clio-kit mcp-server graspa` |
-| **`hdf5`** | 2.3.1 | Data I/O | HPC-optimized scientific data with 27 tools, AI insights, caching, streaming | `clio-kit mcp-server hdf5` |
+| **`hdf5`** | 2.3.2 | Data I/O | HPC-optimized scientific data with 27 tools, AI insights, caching, streaming | `clio-kit mcp-server hdf5` |
 | **`home-assistant`** | 1.0.0 | Home | Your Home Assistant's sensors, devices and automations (runs ha-mcp 9.2.0) | `clio-kit mcp-server home-assistant` |
-| **`jarvis`** | 3.7.7 | Workflow | Durable pipeline, bounded package discovery, progress, artifact, and service-runtime management | `clio-kit mcp-server jarvis` |
-| **`lmod`** | 3.0.4 | Environment | Environment module management | `clio-kit mcp-server lmod` |
-| **`ndp`** | 2.2.10 | Data Protocol | Search and discover datasets across CKAN instances | `clio-kit mcp-server ndp` |
-| **`node-hardware`** | 2.3.3 | System | System hardware information | `clio-kit mcp-server node-hardware` |
-| **`pandas`** | 2.4.1 | Data Analysis | CSV data loading and filtering | `clio-kit mcp-server pandas` |
-| **`parallel-sort`** | 2.3.3 | Computing | Large file sorting | `clio-kit mcp-server parallel-sort` |
+| **`jarvis`** | 3.7.8 | Workflow | Durable pipeline, bounded package discovery, progress, artifact, and service-runtime management | `clio-kit mcp-server jarvis` |
+| **`lmod`** | 3.0.5 | Environment | Environment module management | `clio-kit mcp-server lmod` |
+| **`ndp`** | 2.2.11 | Data Protocol | Search and discover datasets across CKAN instances | `clio-kit mcp-server ndp` |
+| **`node-hardware`** | 2.3.4 | System | System hardware information | `clio-kit mcp-server node-hardware` |
+| **`pandas`** | 2.4.2 | Data Analysis | CSV data loading and filtering | `clio-kit mcp-server pandas` |
+| **`parallel-sort`** | 2.3.4 | Computing | Large file sorting | `clio-kit mcp-server parallel-sort` |
 | **`paraview`** | 3.3.12 | Visualization | Live 3D views of scientific data, here or over SSH | `clio-kit mcp-server paraview` |
-| **`parquet`** | 2.3.1 | Data I/O | Read Parquet file columns | `clio-kit mcp-server parquet` |
+| **`parquet`** | 2.3.2 | Data I/O | Read Parquet file columns | `clio-kit mcp-server parquet` |
 | **`pdf`** | 1.0.0 | Research | Read papers in an interactive PDF viewer (runs the MCP Apps PDF server 2.0.4) | `clio-kit mcp-server pdf` |
-| **`plot`** | 2.2.8 | Visualization | Generate plots from CSV data | `clio-kit mcp-server plot` |
+| **`plot`** | 2.2.9 | Visualization | Generate plots from CSV data | `clio-kit mcp-server plot` |
 | **`ocean`** | 1.0.0 | Oceanography | CTD, Argo, gliders, TEOS-10, sections, tides, eddies, heatwaves, MOM6 checks | `clio-kit mcp-server ocean` |
 | **`weather`** | 1.0.0 | Weather & climate | Ensembles, heat waves, soundings, scores, ARs, cyclones, CMIP6, AI forecasts | `clio-kit mcp-server weather` |
 | **`grids`** | 1.0.0 | Modeling | Edit model bathymetry and land masks in an interactive editor; replayable edit logs | `clio-kit mcp-server grids` |
 | **`copernicus`** | 1.0.0 | Data access | Copernicus Marine and Climate Data Store search, subsets and downloads (runs copernicus-mcp 0.7.2) | `clio-kit mcp-server copernicus` |
 | **`pubchem`** | 1.0.0 | Chemistry | Resolve compound names in PubChem (candidates when ambiguous) and fetch 3D structures | `clio-kit mcp-server pubchem` |
-| **`seismology`** | 2.3.4 | Seismology | Analyze SAC waveforms and archives | `clio-kit mcp-server seismology` |
+| **`seismology`** | 2.3.5 | Seismology | Analyze SAC waveforms and archives | `clio-kit mcp-server seismology` |
 | **`scientific-catalog`** | 1.1.7 | Discovery | Operator-owned scientific dataset discovery | `clio-kit mcp-server scientific-catalog` |
 | **`slicer`** | 1.0.0 | 3D Printing | Slice models with the installed PrusaSlicer or OrcaSlicer and view toolpaths layer by layer | `clio-kit mcp-server slicer` |
-| **`slurm`** | 3.1.1 | HPC | Job submission and management | `clio-kit mcp-server slurm` |
-| **`spack`** | 3.0.0 | Package Management | Structured package discovery and location, plus relay-backed HPC site preparation and research | `clio-kit mcp-server spack` |
+| **`slurm`** | 3.1.2 | HPC | Job submission and management | `clio-kit mcp-server slurm` |
+| **`spack`** | 3.0.1 | Package Management | Structured package discovery and location, plus relay-backed HPC site preparation and research | `clio-kit mcp-server spack` |
 | **`spice`** | 1.0.0 | Electronics | Simulate circuits with ngspice or LTspice and plot waveforms (runs ltspice-mcp 0.8.0) | `clio-kit mcp-server spice` |
-| **`terrain`** | 2.3.0 | Geospatial | Analyze DEMs and terrain point clouds | `clio-kit mcp-server terrain` |
-| **`web`** | 2.1.6 | Web | Web search and URL fetch, with queryable, cancellable fetch tasks; DOI and document conversion need a remote service | `clio-kit mcp-server web` |
+| **`terrain`** | 2.3.1 | Geospatial | Analyze DEMs and terrain point clouds | `clio-kit mcp-server terrain` |
+| **`web`** | 2.1.7 | Web | Web search and URL fetch, with queryable, cancellable fetch tasks; DOI and document conversion need a remote service | `clio-kit mcp-server web` |
 
 </div>
 

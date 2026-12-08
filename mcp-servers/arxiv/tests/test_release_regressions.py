@@ -95,4 +95,4 @@ async def test_download_tools_are_not_read_only_and_version_is_release():
     for name in ("download_paper_pdf", "download_multiple_pdfs"):
         assert tools[name].annotations.read_only_hint is False
     assert tools["get_pdf_url"].annotations.read_only_hint is True
-    assert version == "2.2.8"
+    assert version == "2.2.9"

@@ -36,7 +36,7 @@ from spack_mcp.site_models import SpackSiteQueryResult
 
 mcp: FastMCP = FastMCP(
     "spack",
-    version="3.0.0",
+    version="3.0.1",
     instructions=(
         "Discover, locate, search and describe Spack packages using structured "
         "results. On a remote HPC site, the JARVIS Spack is prepared by `jarvis "
