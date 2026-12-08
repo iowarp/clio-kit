@@ -875,7 +875,11 @@ def _load_full_df(
     if file_format == "parquet":
         return _pd.read_parquet(file_path, columns=columns)
     if file_format == "hdf5":
-        return _pd.read_hdf(file_path, key="data", columns=columns)
+        # read_hdf goes through PyTables, which unpickles data from the file.
+        raise ValueError(
+            "HDF5 files are not loaded by the pandas server: pandas' read_hdf "
+            "can run code stored in the file. Read HDF5 with the hdf5 server."
+        )
     raise ValueError(f"Unsupported file format: {file_format}")
 
 
