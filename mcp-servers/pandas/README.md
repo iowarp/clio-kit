@@ -154,7 +154,7 @@ refused before the tool runs. Output files are held to the same folders.
 `groupby_operations` accepts `output_file` and defaults to `<input>_grouped.csv`. It refuses existing output unless `overwrite=true` is explicitly requested. The input file is never a valid output destination.
 
 ### `load_data`
-**Description**: Load and parse data from CSV, Excel, JSON, Parquet, or HDF5 files with optional column selection and row limiting.
+**Description**: Load and parse data from CSV, Excel, JSON or Parquet files (HDF5 is read by the hdf5 server) with optional column selection and row limiting. For large files, clio-aware clients are asked to narrow the result via the MRTR size-guard (#1325).
 **Hints**: read-only, idempotent
 **Tags**: data-analysis, io
 

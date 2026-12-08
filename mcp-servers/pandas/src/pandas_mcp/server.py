@@ -669,9 +669,10 @@ def _wrap_guarded_load_result(
     name="load_data",
     title="Load Data",
     description=(
-        "Load and parse data from CSV, Excel, JSON, Parquet, or HDF5 files with "
-        "optional column selection and row limiting. For large files, clio-aware "
-        "clients are asked to narrow the result via the MRTR size-guard (#1325)."
+        "Load and parse data from CSV, Excel, JSON or Parquet files (HDF5 is read "
+        "by the hdf5 server) with optional column selection and row limiting. For "
+        "large files, clio-aware clients are asked to narrow the result via the "
+        "MRTR size-guard (#1325)."
     ),
     annotations={
         "readOnlyHint": True,

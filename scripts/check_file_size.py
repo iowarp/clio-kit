@@ -100,8 +100,9 @@ RATCHET_BASELINE: dict[str, int] = {
     # load_data MRTR size guard (InputRequiredResult, gated on the
     # agent-driven-elicitation extension). 1343 -> 1622.
     # #438/#441/#442: row filtering and path checks moved to owner modules,
-    # 1622 -> 1604; load_data reports a missing file as not found, 1604 -> 1607.
-    "mcp-servers/pandas/src/pandas_mcp/server.py": 1607,
+    # 1622 -> 1604; load_data reports a missing file as not found, 1604 -> 1607;
+    # its description points HDF5 at the hdf5 server, 1607 -> 1608.
+    "mcp-servers/pandas/src/pandas_mcp/server.py": 1608,
     # clio-kit#370: SpackInstallResult + install_spec moved to a new owner
     # module (provisioning.py, real installs with a full on-disk build log
     # and typed recipe_not_found/build_failure/timed_out errors), shedding

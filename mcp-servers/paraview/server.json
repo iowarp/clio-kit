@@ -31,11 +31,11 @@
   "tools": [
     {
       "name": "open_view",
-      "description": "Open a dataset or restore a saved scene, and show it in a live ParaView view.\n\nWith neither path nor scene, it shows the ParaView session already running\nwhere ParaView is, or the current scene, or else an empty scene that\nrun_scene_script can fill with sources."
+      "description": "Open a dataset or restore a saved scene, and show it in a live ParaView view.\n\nWith neither path nor scene, it shows the ParaView session already running\nwhere ParaView is, or the current scene, or else an empty scene that\nrun_scene_script can fill with sources. A growing source is followed: the view\nmoves to each new step unless the person has parked it on one. A growing source\nthat cannot be read yet (not there yet, or no file of its pattern written whole)\nis waited for while it changes on disk, so open it as soon as the\nrun starts. Starting ParaView is reported as progress and can be cancelled; it\nfails only when its start stops making progress. The result says how much of\na test frame the view really draws.\n\nEach scene has a view of its own beside the others: another dataset, or the same\none coloured by another variable (the descriptor's display array), opens a new\nview and leaves the open ones as they are, each at its own step. The other tools\nact on the view opened last; open_view(scene=id) of an open scene makes its view\nthe one they act on again. A view is open once: opening a scene that is already\nopen opens nothing new, brings its view forward and says already_open. To read a\nview's step or state, call scene_state(scene=id), never open_view."
     },
     {
       "name": "run_scene_script",
-      "description": "Build or change the scene with a ParaView script: readers (a second dataset too),\nfilters, colours, anything paraview.simple can do. It runs in the scene the person\nsees, so the live view, captures and the saved scene include what it makes. It applies\nwhole or not at all; a failing script leaves nothing behind. The step is saved with the\nscene and replayed when the scene is restored."
+      "description": "Build or change the scene with a ParaView script: readers (a second dataset too),\nfilters, colours, anything paraview.simple can do. It runs in the scene the person\nsees, so the live view, captures and the saved scene include what it makes. It applies\nwhole or not at all; a failing script leaves nothing behind. The step is saved with the\nscene and replayed when the scene is restored. Names are those of the ParaView that\nruns it: ParaView 6 colour presets drop \" (matplotlib)\" (either form works), and a\nscalar bar's range labels are AddRangeLabels. A field's colour range defaults to the\n2nd to 98th percentile of the values shown, so extremes do not wash out the rest; a\nrange the script sets (RescaleTransferFunction, e.g. from measure_field) is kept.\n\nA body's real surface reads better than a contour of its mask: the mask shows what\nthe grid resolved, in steps of one cell. When the run made the body as geometry (an\nSTL, say), open that file here, or pass it in open_view's descriptor geometry, and\nkeep a mask contour for checking the mask against it. For a view that shows a run\nevolving, a contour of a vortex measure the run writes (vorticity, Q) or a slice\nacross the wake downstream usually changes more than a fixed plane through a region\nthat settles; measure_over_time on the shown object says whether it still does."
     },
     {
       "name": "set_timestep",
@@ -47,11 +47,11 @@
     },
     {
       "name": "set_camera",
-      "description": "Place the camera, or turn and zoom it from where it is."
+      "description": "Place the camera, or turn and zoom it from where it is. A placed camera\nstays put while a followed growing source moves; looking along an axis lets it\nfollow the data again."
     },
     {
       "name": "fit_camera",
-      "description": "Point the camera so everything, or one object, fills the view."
+      "description": "Point the camera so everything, or one object, fills the view. Fitting\neverything lets the camera follow a growing source's moving data again."
     },
     {
       "name": "inspect_selection",
@@ -67,11 +67,11 @@
     },
     {
       "name": "capture",
-      "description": "A PNG rendered by ParaView at the camera the view last reported."
+      "description": "A PNG rendered by ParaView at the camera the view last reported. The text\nsays when the frame is blank, so look before describing it, and which time,\nstep and file of a series the picture shows. The picture is this render, not\nwhat the person sees: ``person_view`` says whether their view drew one."
     },
     {
       "name": "export_artifact",
-      "description": "Write a figure of the current view as a PNG file."
+      "description": "Write a figure of the current view as a PNG file. The text says when the\nfigure is blank and why, so fix that rather than export again."
     },
     {
       "name": "export_animation",
@@ -83,7 +83,7 @@
     },
     {
       "name": "scene_state",
-      "description": "Where ParaView is attached, the dataset, the pipeline, time and view."
+      "description": "Where ParaView is attached, the dataset, the pipeline, time and view, and every\nopen view with its step. Read views with this, not with open_view: opening an\nopen view again only brings it forward."
     },
     {
       "name": "view_status",

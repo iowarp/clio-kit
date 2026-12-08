@@ -48,6 +48,10 @@ class Acceptance:
         self.environment.update(
             CLAUDE_CONFIG_DIR=str(output / "claude"),
             CLIO_KIT_CACHE_DIR=str(output / "cache"),
+            # The file servers open paths only under allowed folders; the
+            # acceptance data lives in the output folder.
+            PANDAS_MCP_ALLOWED_ROOTS=str(output.resolve()),
+            PARALLEL_SORT_MCP_ALLOWED_ROOTS=str(output.resolve()),
         )
         self.records: list[dict] = []
         self.launcher = output / "installed" / "bin" / "clio-kit"
