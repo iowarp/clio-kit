@@ -160,6 +160,11 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
 
 ## 2.13.1 - 2026-11-25
 
+- **jarvis: three pipeline tools now ask before they run**: `load_pipeline`,
+  `export_pipeline` and `get_pkg_config` no longer carry `readOnlyHint`.
+  Loading a pipeline imports each step's package and runs its constructor and
+  hooks, so clients that auto-approve read-only tools now ask first. The user
+  contract (`jarvis-user-v3.7.2`) is unchanged.
 - **clio-core-skills, a new skill collection for CLIO Core**: `storage-compose`
   chooses and orders the shipped modules into a `compose` section and states
   what an acknowledged put means, when data is durable and what each failure
