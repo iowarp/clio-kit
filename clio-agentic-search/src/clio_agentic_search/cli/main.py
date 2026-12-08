@@ -14,7 +14,9 @@ _EPILOG = """\
 Environment variables:
   CLIO_LOCAL_ROOT      Root directory for local_fs namespace (default: .)
   CLIO_STORAGE_PATH    DuckDB database path (default: .clio-agentic-search.duckdb)
-  CLIO_CORS_ORIGINS    Allowed CORS origins for API (default: *)
+  CLIO_CORS_ORIGINS    Allowed CORS origins for API (default: none)
+  CLIO_ALLOWED_HOSTS   Extra Host names the API accepts besides loopback
+  CLIO_API_TOKEN       Bearer token every API request except /health must send
 """
 
 

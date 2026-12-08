@@ -76,7 +76,9 @@ RATCHET_BASELINE: dict[str, int] = {
     # description; 1582 -> 1605 (real count via `wc -l`).
     # #385: the step tools' config-key guard lives in step_settings.py, and
     # jarvis_edit_step's config checks moved there with it; 1602 -> 1599.
-    "mcp-servers/jarvis/src/jarvis_mcp/server.py": 1599,
+    # #391 (target collision check), #439 (loopback HTTP host) and #450
+    # (pipeline-loading tools drop readOnlyHint); 1599 -> 1605.
+    "mcp-servers/jarvis/src/jarvis_mcp/server.py": 1605,
     # #362 wave 1: NOT split this wave (deferred -- see the wave-1 PR
     # description). Still the 6-class monolith measured at campaign kickoff.
     # Next wave: split into owner modules by concern (pipeline lifecycle,
@@ -97,7 +99,9 @@ RATCHET_BASELINE: dict[str, int] = {
     # clio-agent#1325 (feat/mrtr-size-guard): lean file->file returns plus the
     # load_data MRTR size guard (InputRequiredResult, gated on the
     # agent-driven-elicitation extension). 1343 -> 1622.
-    "mcp-servers/pandas/src/pandas_mcp/server.py": 1622,
+    # #438/#441/#442: row filtering and path checks moved to owner modules,
+    # 1622 -> 1604.
+    "mcp-servers/pandas/src/pandas_mcp/server.py": 1604,
     # clio-kit#370: SpackInstallResult + install_spec moved to a new owner
     # module (provisioning.py, real installs with a full on-disk build log
     # and typed recipe_not_found/build_failure/timed_out errors), shedding
