@@ -343,7 +343,12 @@ async def bounding_box_tool(
         "points_in_polygons, or bounding_box. Hosts on loopback or private networks are "
         "refused unless GEO_ALLOW_PRIVATE_HOSTS is set."
     ),
-    annotations={"readOnlyHint": False, "destructiveHint": False, "openWorldHint": True},
+    annotations={
+        "readOnlyHint": False,
+        "destructiveHint": False,
+        "idempotentHint": True,
+        "openWorldHint": True,
+    },
     tags={"geospatial", "arcgis", "features", "geojson", "retrieval"},
 )
 async def query_arcgis_features_tool(

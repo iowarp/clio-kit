@@ -260,7 +260,7 @@ class SceneReading:
                 if proxy is not None
                 else None
             )
-            if rep is None or not rep.Visibility:
+            if proxy is None or rep is None or not rep.Visibility:
                 continue
             name = str(item.get("label") or item["id"])
             info = proxy.GetDataInformation()

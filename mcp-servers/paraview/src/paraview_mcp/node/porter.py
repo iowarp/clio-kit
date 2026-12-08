@@ -152,7 +152,7 @@ def _settle(future: asyncio.Future[dict[str, Any]], answer: dict[str, Any]) -> N
 def _bind(wanted: int) -> socket.socket:
     for port in (wanted, 0) if wanted else (0,):
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        if os.name == "nt":
+        if sys.platform == "win32":
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
         else:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)

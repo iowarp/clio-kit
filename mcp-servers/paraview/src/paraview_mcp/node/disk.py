@@ -462,8 +462,8 @@ def source_readiness(
     """For a growing source about to be opened: why it cannot be read yet (or None),
     and what is on disk. A pattern can be read once one file it matches has stopped
     changing (``FILE_SETTLE``)."""
-    key = disk_key(path)
     if pattern:
+        key = disk_key(path)
         if not key:
             # Nothing matches yet: what the run writes beside it says it goes on.
             return "no file matches it yet", ("absent", _beside(path))
@@ -472,6 +472,9 @@ def source_readiness(
         return None, key
     if not _there(path):
         return "it is not there yet", ("absent", _beside(path))
+    # Keyed once _there has looked again: before that, a cached miss can make a
+    # folder look like a file.
+    key = disk_key(path)
     view = bp_view(path, settle)
     if view is not None:
         if not view.get("steps") and view.get("held"):

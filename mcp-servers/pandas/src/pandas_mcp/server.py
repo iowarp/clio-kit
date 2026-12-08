@@ -804,7 +804,7 @@ async def load_data_tool(
                     "columns": columns,
                 }
             )
-            return mcp_types.InputRequiredResult(
+            return mcp_types.InputRequiredResult(  # type: ignore[return-value]
                 input_requests=guard_result.input_requests,
                 request_state=_json.dumps(guard_state),
             )
@@ -849,6 +849,9 @@ def _load_full_df(
 ) -> Any:
     """Load the full DataFrame from file (no row cap).  Raises on error."""
     import pandas as _pd
+
+    if not os.path.exists(file_path):
+        raise FileNotFoundError(f"File not found: {file_path}")
 
     if file_format is None:
         ext = os.path.splitext(file_path)[1].lower()

@@ -681,6 +681,10 @@ class _FakeAttacher:
     def remember(self, scene: str, remote: object, local: int) -> None:
         pass
 
+    def let_go(self, scene: str) -> bool:
+        # Its ParaView still shows the scene, so the scene stays here.
+        return False
+
     def describe(self) -> dict:
         return {"where": "on node through login", "paraview": "6.2.1", "folder": "/f"}
 
@@ -803,7 +807,10 @@ async def test_a_final_read_after_the_run_ended_reaches_the_node(
     """Relay keeps a bound view up after its run; one final read shows the last step."""
     from paraview_mcp import server
 
-    ended = {"time": {"steps": 3, "index": 2, "follow_latest": True}, "ended": True}
+    ended = {
+        "time": {"steps": 3, "index": 2, "time": 2.0, "follow_latest": True},
+        "ended": True,
+    }
     client = _FakeClient({"set_timestep": ended})
     monkeypatch.setattr(server, "_attachers", {"": _FakeAttacher(client)})
     async with Client(mcp) as mcp_client:

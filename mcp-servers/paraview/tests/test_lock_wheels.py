@@ -37,7 +37,9 @@ def _packages() -> list[dict]:
 def test_every_locked_package_has_a_wheel_on_every_os() -> None:
     missing: dict[str, list[str]] = {}
     for package in _packages():
-        wheels = [wheel["url"].rsplit("/", 1)[-1] for wheel in package.get("wheels", [])]
+        wheels = [
+            wheel["url"].rsplit("/", 1)[-1] for wheel in package.get("wheels", [])
+        ]
         universal = any(name.endswith("-none-any.whl") for name in wheels)
         wanted = [ONE_OS[package["name"]]] if package["name"] in ONE_OS else PLATFORMS
         gaps = [

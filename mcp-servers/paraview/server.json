@@ -42,6 +42,10 @@
       "description": "Show another time step, or follow the latest one."
     },
     {
+      "name": "watch_steps",
+      "description": "Report each new time step of the open scene's growing source as it is written,\nuntil the run ends. Prefer running it as a background task: each step is then\nthe task's status. Called directly, each step is a progress notification and the\ncall lasts until the watch ends; cancelling it ends it. Progress counts the\nsteps written, against the view descriptor's expected_steps when it gives them.\nIt ends once those are written (\"complete\"), when the source stalls (\"stalled\":\nno new step and nothing changing on disk), when the source is not growing, or\nwhen the person cancels,\nand returns every step it saw. The view follows the newest step unless the\nperson parked it. For a table shown as a line chart, progress counts its rows,\nand it ends when rows stop coming or the source is not growing."
+    },
+    {
       "name": "set_camera",
       "description": "Place the camera, or turn and zoom it from where it is."
     },
@@ -56,6 +60,10 @@
     {
       "name": "measure_field",
       "description": "Exact statistics and a histogram of a field at the current time step."
+    },
+    {
+      "name": "measure_over_time",
+      "description": "Exact statistics (min, max, mean, std, median) of a field at each time step: the\nseries to plot or compare over a run. The view stays on its step."
     },
     {
       "name": "capture",
@@ -76,6 +84,14 @@
     {
       "name": "scene_state",
       "description": "Where ParaView is attached, the dataset, the pipeline, time and view."
+    },
+    {
+      "name": "view_status",
+      "description": "For the live view: whether the ParaView behind it still runs, and if it went,\nwhy. A view whose page cannot reach ParaView asks this, so it shows the reason\ninstead of drawing nothing. A node half that went while its pvserver runs is\nstarted again with its scenes; this says each try."
+    },
+    {
+      "name": "stop_view_relaunch",
+      "description": "For the live view: stop starting ParaView's gone node half again. The scenes\nstay saved; open_view(scene=id) starts it and opens one again."
     }
   ],
   "resources": [
