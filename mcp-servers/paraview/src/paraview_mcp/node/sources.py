@@ -678,7 +678,7 @@ class SourceGrowth:
             usable = key
             files = self._files(item)
         yield f"re-reading {item['id']}"
-        if proxy is None or self.proxies.get(item["id"]) is not proxy:
+        if self.proxies.get(item["id"]) is not proxy or proxy is None:
             return False
         self.activate()
         try:

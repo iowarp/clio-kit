@@ -347,7 +347,7 @@ def _build_input_required(
     }
 
     elicit_params = mcp_types.ElicitRequestFormParams(
-        _meta={_AUDIENCE_META_KEY: _AUDIENCE_META_VALUE},
+        _meta={_AUDIENCE_META_KEY: _AUDIENCE_META_VALUE},  # type: ignore[arg-type]
         message=message,
         requested_schema=requested_schema,
     )

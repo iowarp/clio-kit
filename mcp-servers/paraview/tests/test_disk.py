@@ -146,7 +146,7 @@ def test_a_cached_miss_is_looked_up_again_after_listing_once(
 
     stale.add(str(out))
     listed.clear()
-    reason, _ = disk.source_readiness(str(out), False)
+    reason, _ = disk.source_readiness(str(out), False, settle=0)
     assert reason is None and str(run) in listed
 
     stale.add(str(out / "part.0"))
