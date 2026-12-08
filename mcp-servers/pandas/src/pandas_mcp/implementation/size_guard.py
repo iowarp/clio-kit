@@ -48,6 +48,8 @@ from typing import Any
 import pandas as pd
 from mcp import types as mcp_types
 
+from .row_filter import filter_rows
+
 # ---------------------------------------------------------------------------
 # Extension / audience constants
 # ---------------------------------------------------------------------------
@@ -162,7 +164,7 @@ def apply_narrowing(
 
     if narrowing.query.strip():
         try:
-            result = result.query(narrowing.query)
+            result = filter_rows(result, narrowing.query)
             applied.append(f"query({narrowing.query!r})")
         except Exception as exc:  # noqa: BLE001
             applied.append(f"query_failed({exc})")
@@ -302,7 +304,7 @@ def _build_input_required(
         "Tell me how to narrow it by filling in ONE OR MORE of the fields below:\n"
         "  • top_n — keep only the first N rows (integer > 0)\n"
         "  • columns — comma-separated column subset to keep\n"
-        "  • query — a pandas df.query() filter string (e.g. 'age > 40')\n"
+        "  • query — a row condition such as 'age > 40 and dept == \"ops\"'\n"
         "  • group_by + agg — aggregate (e.g. group_by='dept', agg='count')\n"
         "I will apply it and return only the bounded result."
     )
@@ -322,7 +324,9 @@ def _build_input_required(
             },
             "query": {
                 "type": "string",
-                "description": "pandas df.query() filter string (empty = no filter).",
+                "description": (
+                    "Row condition such as 'age > 40' (empty = no filter)."
+                ),
             },
             "group_by": {
                 "type": "string",
