@@ -1,0 +1,7 @@
+# PyTables <= 3.12 auto-unpickles HDF5 attributes when a file is read
+# (CVE-2026-134019). No fixed release exists. The pandas server refuses to read
+# HDF5 (data_io.load_data_file and server._load_full_df raise before read_hdf) and
+# only writes it with to_hdf(mode="w"), which truncates the file without reading
+# it. Remove this entry once PyTables ships a fix.
+GHSA-3r7g-mq96-7hhc tables: no fixed release; HDF5 is never read
+CVE-2026-134019 same advisory, CVE identifier

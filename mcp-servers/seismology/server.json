@@ -3,7 +3,7 @@
   "name": "io.github.iowarp/seismology-mcp",
   "title": "CLIO Seismology",
   "description": "MCP server for analyzing SAC seismic-waveform files and TAR archives: inspect members, compute...",
-  "version": "2.3.4",
+  "version": "2.3.5",
   "repository": {
     "url": "https://github.com/iowarp/clio-kit",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "pypi",
       "identifier": "clio-kit",
-      "version": "2.13.0",
+      "version": "2.14.0",
       "transport": {
         "type": "stdio"
       },

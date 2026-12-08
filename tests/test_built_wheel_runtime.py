@@ -113,7 +113,7 @@ def test_built_wheel_default_spack_entry_exposes_exact_admin_profile(
     assert isinstance(result, dict)
     tools = cast(list[JSON], result["tools"])
 
-    assert {tool["name"] for tool in tools} == {"spack_environment"}
+    assert {tool["name"] for tool in tools} == {"spack_environment", "spack_install"}
 
 
 def _wheel_environment(

@@ -32,6 +32,10 @@ EXPECTED_TOOLS = {
     "export_animation",
     "export_scene",
     "scene_state",
+    "watch_steps",
+    "measure_over_time",
+    "view_status",
+    "stop_view_relaunch",
 }
 
 
@@ -40,9 +44,83 @@ async def test_tools_list_without_paraview() -> None:
         tools = {tool.name: tool for tool in await client.list_tools()}
     assert set(tools) == EXPECTED_TOOLS
     assert tools["open_view"].meta["ui"]["resourceUri"] == "ui://paraview/view"
-    # Only the opening call carries the view.
-    assert all("ui" not in (t.meta or {}) for n, t in tools.items() if n != "open_view")
+    # Only the opening call carries the view; the view's own check is for it alone.
+    assert tools["view_status"].meta["ui"] == {"visibility": ["app"]}
+    assert tools["stop_view_relaunch"].meta["ui"] == {"visibility": ["app"]}
+    assert all(
+        "ui" not in (t.meta or {})
+        for n, t in tools.items()
+        if n not in ("open_view", "view_status", "stop_view_relaunch")
+    )
     assert not any("connect" in name for name in tools)
+
+
+async def test_a_view_that_cannot_reach_paraview_learns_why(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The view asks view_status; a node half whose pvserver went says why."""
+
+    class Gone:
+        def status(self, scene: str | None = None) -> dict[str, str]:
+            return {"state": "lost", "code": "pvserver_lost", "text": "It stopped."}
+
+    monkeypatch.setattr(server_module, "_attachers", {"": Gone()})
+    async with Client(mcp) as client:
+        result = await client.call_tool("view_status", {"scene": "s1"})
+        none = await client.call_tool("view_status", {})
+    assert result.structured_content == {
+        "state": "lost",
+        "code": "pvserver_lost",
+        "text": "It stopped.",
+    }
+    assert none.structured_content["state"] == "lost"
+    monkeypatch.setattr(server_module, "_attachers", {})
+    async with Client(mcp) as client:
+        closed = await client.call_tool("view_status", {})
+    assert closed.structured_content["state"] == "closed"
+
+
+def test_a_call_whose_node_half_ends_under_it_says_why(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The node half's watchdog ends it once its pvserver has gone mid-call: the call
+    fails at once with that reason, not with a retry hint after a long wait."""
+    from types import SimpleNamespace
+
+    from fastmcp.exceptions import ToolError
+
+    from paraview_mcp.link import LinkError
+
+    class Client:
+        def __init__(self, error: LinkError) -> None:
+            self.error = error
+
+        def command(self, *_args: object, **_kwargs: object) -> None:
+            raise self.error
+
+    class Ended:
+        def __init__(self, error: LinkError, state: str) -> None:
+            self.link = SimpleNamespace(client=Client(error))
+            self.state = state
+
+        def ensure(self, opening: bool = False, **_: object) -> object:
+            return self.link
+
+        def status(self, scene: str | None = None) -> dict[str, str]:
+            return {"state": self.state, "code": "pvserver_lost", "text": "It stopped."}
+
+    monkeypatch.setattr(server_module, "actor", lambda: "agent")
+    reset = LinkError("Remote end closed connection without response")
+    monkeypatch.setattr(server_module, "_attachers", {"": Ended(reset, "lost")})
+    with pytest.raises(ToolError, match=r"It stopped\. \[pvserver_lost\]"):
+        server_module.command("capture", {})
+    busy = LinkError("timed out", busy=True)
+    monkeypatch.setattr(server_module, "_attachers", {"": Ended(busy, "lost")})
+    with pytest.raises(ToolError, match=r"\[link_lost\]"):
+        server_module.command("capture", {})
+    monkeypatch.setattr(server_module, "_attachers", {"": Ended(reset, "running")})
+    with pytest.raises(ToolError, match=r"\[link_lost\]"):
+        server_module.command("capture", {})
 
 
 async def test_path_arguments_are_declared_where_paraview_runs() -> None:
@@ -56,9 +134,12 @@ async def test_path_arguments_are_declared_where_paraview_runs() -> None:
         for name, tool in tools.items()
         if (tool.meta or {}).get("ai.iowarp.clio/paths")
     }
-    # The test process sets no address: ParaView runs on this machine.
+    # The test process sets no address: ParaView runs on this machine. open_view's path
+    # and its view descriptor's path are read by the pvserver a call joins; the exports
+    # are written by the node half.
+    joined = {"machine": "local", "remote_when_set": "pvserver", "access": "read"}
     assert declared == {
-        "open_view": {"path": {"machine": "local", "access": "read"}},
+        "open_view": {"path": joined, "view.path": joined},
         "export_artifact": {"path": {"machine": "local", "access": "write"}},
         "export_animation": {"path": {"machine": "local", "access": "write"}},
         "export_scene": {"path": {"machine": "local", "access": "write"}},
@@ -69,6 +150,16 @@ async def test_path_arguments_are_declared_where_paraview_runs() -> None:
         "ai.iowarp.clio/paths": {
             "path": {"machine": "remote", "host": "node08", "access": "read"}
         }
+    }
+    # A connector that joins a pvserver reads the data on that pvserver's machine.
+    forwarded = server_module.path_arguments(
+        Target(), pvserver="127.0.0.1:54748", remote_when_set="pvserver", path="read"
+    )
+    assert forwarded["ai.iowarp.clio/paths"]["path"] == {
+        "machine": "remote",
+        "host": "127.0.0.1:54748",
+        "remote_when_set": "pvserver",
+        "access": "read",
     }
 
 
@@ -85,6 +176,9 @@ async def test_view_resource_is_an_mcp_app() -> None:
     # Context reports are throttled to ten a second.
     assert "100 - (Date.now() - lastSent)" in html
     assert "127.0.0.1" not in html and "localhost" not in html
+    # A page that never reaches ParaView asks the server why, and says so.
+    assert "name: 'view_status'" in html
+    assert "Not drawn yet" in html
 
 
 def test_settings_from_environment(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -151,6 +245,77 @@ def test_parse_markers() -> None:
     assert marks == {"DIR": "/h/.clio", "PVPYTHON": "", "X": "a=b"}
 
 
+def test_node_slot_leaves_another_namespaces_node_half_alone() -> None:
+    ours = '{"pid": 7, "net": "11"}'
+    theirs = '{"pid": 29, "net": "22"}'
+    # No namespace id (not Linux): the one shared record, as before.
+    assert attach.node_slot({"NODE": theirs}) == ("node", {"pid": 29, "net": "22"})
+    # Our own node half, or one from before the record named its namespace.
+    assert attach.node_slot({"NS": "11", "NODE": ours, "LOCKED": "1"})[0] == "node"
+    assert attach.node_slot({"NS": "11", "NODE": '{"pid": 7}'})[0] == "node"
+    # Another namespace's node half still holds the folder: run our own beside it.
+    assert attach.node_slot({"NS": "11", "NODE": theirs, "LOCKED": "1"}) == (
+        "node-11",
+        None,
+    )
+    assert attach.node_slot({"NS": "11", "LOCKED": "1"}) == ("node-11", None)
+    # Its record is stale and the lock is free: take the shared record over.
+    assert attach.node_slot({"NS": "11", "NODE": theirs, "LOCKED": "0"}) == (
+        "node",
+        None,
+    )
+    # Ours already runs beside it.
+    assert attach.node_slot(
+        {"NS": "11", "NODE": theirs, "LOCKED": "1", "OWNNODE": ours}
+    ) == ("node-11", {"pid": 7, "net": "11"})
+
+
+def test_node_slot_shares_a_node_half_only_behind_one_fence() -> None:
+    # Windows: each front's NS is its own, and the fence names its AppContainer.
+    a = '{"pid": 7, "net": "", "fence": "ac:S-1-15-2-1"}'
+    marks = {"NS": "w9", "NODE": a, "LOCKED": "1"}
+    assert attach.node_slot({**marks, "FENCE": "ac:S-1-15-2-1"})[0] == "node"
+    assert attach.node_slot({**marks, "FENCE": "ac:S-1-15-2-2"}) == ("node-w9", None)
+    # No AppContainer on either side: the host's loopback is shared.
+    plain = '{"pid": 7, "net": "", "fence": ""}'
+    assert attach.node_slot({"NS": "w9", "NODE": plain, "FENCE": ""})[0] == "node"
+
+
+def test_link_error_tells_busy_from_unreachable() -> None:
+    import urllib.error
+
+    from paraview_mcp.link import _phase
+
+    # The answer did not come: the node half took the request and holds its loop.
+    assert _phase(TimeoutError("timed out")) == (True, False)
+    # The connect was dropped (another sandbox's loopback): nothing to wait for.
+    assert _phase(urllib.error.URLError(TimeoutError("timed out"))) == (False, True)
+    assert _phase(urllib.error.URLError(ConnectionRefusedError())) == (False, False)
+
+
+def test_native_stop_asks_a_node_half_it_cannot_signal(tmp_path: Path) -> None:
+    from paraview_mcp import native
+    from paraview_mcp.node.main import _try_lock
+
+    folder = str(tmp_path)
+    marks = native.probe(folder)
+    assert marks["NS"] == f"w{os.getpid()}" and marks["LOCKED"] == "0"
+    # Another sandbox's node half holds the folder and has lost its record.
+    held = open(tmp_path / "node.lock", "a")  # noqa: SIM115 - closed below
+    assert _try_lock(held)
+    try:
+        marks = native.probe(folder)
+        assert marks["LOCKED"] == "1" and not native.lock_free(folder, "node")
+        assert attach.node_slot(marks) == (native.own_slot(), None)
+        # It neither answers a signal nor reads the request: the slot stays taken.
+        assert native.stop(folder, 0, "node", wait=0.5) is False
+        assert (tmp_path / "node.stop").exists()
+    finally:
+        held.close()
+    assert native.stop(folder, 0, "node", wait=0.5) is True
+    assert not (tmp_path / "node.stop").exists()
+
+
 @pytest.mark.parametrize(
     ("stderr", "code"),
     [
@@ -179,6 +344,10 @@ def test_no_paraview_message_says_how_to_point_the_connector() -> None:
     assert error.code == "no_paraview"
     assert "Where ParaView runs" in error.message
     assert "Command to run first" in error.message
+    assert "no Kitware build pinned for this machine" in error.message
+    remote = no_paraview("on ares", remote=True)
+    assert "only to the machine it runs on" in remote.message
+    assert "clear `address`" in remote.message
 
 
 def test_local_attach_without_pvpython_fails_clearly(
@@ -187,7 +356,10 @@ def test_local_attach_without_pvpython_fails_clearly(
     # AQ35: a PATH with no pvpython on it.
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.delenv("CLIO_KIT_CACHE_DIR", raising=False)
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    # A machine Kitware has no pinned build for, so nothing is fetched.
+    monkeypatch.setattr(attach.client, "machine", lambda: "linux-riscv64")
     attacher = attach.Attacher(Settings(target=Target()))
     with pytest.raises(ParaViewError) as caught:
         attacher.ensure()
@@ -201,6 +373,67 @@ def test_local_attach_without_pvpython_fails_clearly(
     assert oct(os.stat(folder).st_mode)[-3:] == "700"
 
 
+def test_no_paraview_here_fetches_the_pinned_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Nothing by hand: a machine with a pinned build fetches it, and keeps the choice.
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_DATA_HOME", raising=False)
+    monkeypatch.setenv("CLIO_KIT_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setenv("PATH", "/usr/bin:/bin")
+    monkeypatch.setattr(attach.client, "machine", lambda: "windows-x86_64")
+    waited: list[str] = []
+
+    def wait(version: str, watch: object, why: str) -> str:
+        waited.append(version)
+        raise ParaViewError("client_fetch_failed", "stand-in")
+
+    monkeypatch.setattr(attach.client, "wait", wait)
+    attacher = attach.Attacher(Settings(target=Target()))
+    with pytest.raises(ParaViewError) as caught:
+        attacher.ensure()
+    assert caught.value.code == "client_fetch_failed"
+    assert waited == ["5.13.3"]
+    assert attacher.settings.version == "5.13.3"
+    assert attach.client.chosen() == "5.13.3"
+
+
+def test_a_chosen_build_moves_to_the_newest_of_its_series_once_fetched(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A machine that chose 5.13.1 keeps it until 5.13.3 is here, then moves to it.
+    monkeypatch.setenv("CLIO_KIT_CACHE_DIR", str(tmp_path / "cache"))
+    monkeypatch.setattr(attach.client, "machine", lambda: "windows-x86_64")
+    root = attach.client.cache_root()
+    name = "pvpython.exe" if os.name == "nt" else "pvpython"
+
+    def fetched(version: str) -> None:
+        bin_dir = root / version / "ParaView" / "bin"
+        bin_dir.mkdir(parents=True)
+        (bin_dir / name).write_text("")
+        (root / version / "READY").write_text("")
+
+    fetched("5.13.1")
+    attach.client.remember("5.13.1")
+    assert attach.client.chosen() == "5.13.1"
+    assert attach.client.newest_of("5.13.1") == "5.13.3"
+    fetched("5.13.3")
+    assert attach.client.chosen() == "5.13.3"
+    assert attach.client.installed_of("5.13.1") == (
+        "5.13.3",
+        str(root / "5.13.3" / "ParaView" / "bin" / name),
+    )
+
+
+def test_local_folder_follows_the_host_cache(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A confining host grants CLIO_KIT_CACHE_DIR, not the per-launch profile.
+    monkeypatch.setenv("CLIO_KIT_CACHE_DIR", str(tmp_path))
+    expected = tmp_path / "paraview-node" / config.SERVER_VERSION
+    assert attach.local_folder(config.SERVER_VERSION) == str(expected)
+
+
 async def test_scene_tool_without_paraview_returns_the_message(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -209,7 +442,8 @@ async def test_scene_tool_without_paraview_returns_the_message(
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setenv("PATH", "/usr/bin:/bin")
     monkeypatch.delenv("PARAVIEW_ADDRESS", raising=False)
-    monkeypatch.setattr(server, "_attacher", None)
+    monkeypatch.setattr(server, "_attachers", {})
+    monkeypatch.setattr("paraview_mcp.client.machine", lambda: "linux-riscv64")
     async with Client(mcp) as client:
         result = await client.call_tool(
             "open_view", {"path": "/data/x.vti"}, raise_on_error=False
@@ -279,6 +513,14 @@ def test_present_scene_text_names_the_scene_and_keeps_no_secret() -> None:
     assert "scene='wave-1'" in text
 
 
+def test_scene_text_names_an_empty_scene() -> None:
+    text = present.scene_text(
+        {"scene": "empty", "dataset": {}, "objects": [], "time": {}, "view": {}},
+        "on node08",
+    )
+    assert "an empty scene; add sources with run_scene_script" in text
+
+
 def test_measure_text() -> None:
     text = present.measure_text(
         {
@@ -307,6 +549,28 @@ def test_scene_ids_are_stable_per_path() -> None:
     assert a == manifest.scene_id_for("/data/run/wave.vti")
     assert a != manifest.scene_id_for("/data/other/wave.vti")
     assert a.startswith("wave-")
+
+
+def test_prune_slots_removes_only_unheld_old_slots(tmp_path: Path) -> None:
+    fcntl = pytest.importorskip("fcntl")
+    import time
+
+    from paraview_mcp.node.main import prune_slots
+
+    old = time.time() - 3600
+    for name in ("node-1", "node-2", "node-3", "node"):
+        for suffix in (".json", ".log", ".lock"):
+            (tmp_path / f"{name}{suffix}").write_text("")
+            if name != "node-3":
+                os.utime(tmp_path / f"{name}{suffix}", (old, old))
+    with open(tmp_path / "node-2.lock", "a") as held:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        assert prune_slots(tmp_path, "node-9") == ["node-1"]
+    assert not (tmp_path / "node-1.json").exists()
+    assert not (tmp_path / "node-1.lock").exists()
+    assert (tmp_path / "node-2.json").exists()
+    assert (tmp_path / "node-3.json").exists()
+    assert (tmp_path / "node.json").exists()
 
 
 def test_manifest_round_trip(tmp_path: Path) -> None:
@@ -382,9 +646,7 @@ class _FakeClient:
         self.calls: list[tuple[str, dict]] = []
         self.actors: list[str] = []
 
-    def command(
-        self, name: str, args: dict, timeout: float = 900.0, by: str = "agent"
-    ) -> dict:
+    def command(self, name: str, args: dict, by: str = "agent", **_: object) -> dict:
         self.calls.append((name, args))
         self.actors.append(by)
         return self.results[name]
@@ -397,14 +659,31 @@ class _FakeLink:
     def __init__(self, client: _FakeClient) -> None:
         self.client = client
 
+    def port_for(self, remote: object) -> int:
+        return self.local_port
+
 
 class _FakeAttacher:
     def __init__(self, client: _FakeClient) -> None:
+        import threading
+
         self.link = _FakeLink(client)
         self.settings = Settings(target=Target("node", "login"))
+        self.cancel = threading.Event()
+        self.progress = None
+        self.scene = None
+        self.opened: list[bool] = []
 
-    def ensure(self) -> _FakeLink:
+    def ensure(self, opening: bool = False, **_: object) -> _FakeLink:
+        self.opened.append(opening)
         return self.link
+
+    def remember(self, scene: str, remote: object, local: int) -> None:
+        pass
+
+    def let_go(self, scene: str) -> bool:
+        # Its ParaView still shows the scene, so the scene stays here.
+        return False
 
     def describe(self) -> dict:
         return {"where": "on node through login", "paraview": "6.2.1", "folder": "/f"}
@@ -467,7 +746,7 @@ async def test_tools_pass_one_command_and_keep_the_token_private(
             "inspect_selection": {"selection": None, "message": "Nothing is picked."},
         }
     )
-    monkeypatch.setattr(server, "_attacher", _FakeAttacher(client))
+    monkeypatch.setattr(server, "_attachers", {"": _FakeAttacher(client)})
     async with Client(mcp) as mcp_client:
         opened = await mcp_client.call_tool("open_view", {"path": "/d/cube.vti"})
         built = await mcp_client.call_tool(
@@ -510,7 +789,7 @@ async def test_a_call_the_host_marks_as_a_views_is_the_persons(
     from paraview_mcp import server
 
     client = _FakeClient({"set_timestep": {"time": {"steps": 1}}})
-    monkeypatch.setattr(server, "_attacher", _FakeAttacher(client))
+    monkeypatch.setattr(server, "_attachers", {"": _FakeAttacher(client)})
     async with Client(mcp) as mcp_client:
         await mcp_client.call_tool("set_timestep", {"index": 2})
         await mcp_client.call_tool(
@@ -520,6 +799,24 @@ async def test_a_call_the_host_marks_as_a_views_is_the_persons(
             "set_timestep", {"index": 4}, meta={server.ORIGIN_META: "something else"}
         )
     assert client.actors == ["agent", "person", "agent"]
+
+
+async def test_a_final_read_after_the_run_ended_reaches_the_node(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Relay keeps a bound view up after its run; one final read shows the last step."""
+    from paraview_mcp import server
+
+    ended = {
+        "time": {"steps": 3, "index": 2, "time": 2.0, "follow_latest": True},
+        "ended": True,
+    }
+    client = _FakeClient({"set_timestep": ended})
+    monkeypatch.setattr(server, "_attachers", {"": _FakeAttacher(client)})
+    async with Client(mcp) as mcp_client:
+        result = await mcp_client.call_tool("set_timestep", {"final": True})
+    assert client.calls[0][1]["final"] is True
+    assert result.content[0].text.startswith("The run has ended; read once more.")
 
 
 async def test_open_view_declares_what_its_view_reports() -> None:
@@ -537,7 +834,7 @@ async def test_open_view_declares_what_its_view_reports() -> None:
     view = (resources.files("paraview_mcp") / "view.html").read_text()
     for entry in declared:
         assert f"{entry['key']}:" in view, entry["key"]
-    set_timestep = tools["set_timestep"].inputSchema["properties"]
+    set_timestep = tools["set_timestep"].input_schema["properties"]
     assert all(
         e.get("tool") != "set_timestep" or e["key"] in set_timestep for e in declared
     )

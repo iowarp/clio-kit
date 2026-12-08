@@ -14,7 +14,9 @@ _EPILOG = """\
 Environment variables:
   CLIO_LOCAL_ROOT      Root directory for local_fs namespace (default: .)
   CLIO_STORAGE_PATH    DuckDB database path (default: .clio-agentic-search.duckdb)
-  CLIO_CORS_ORIGINS    Allowed CORS origins for API (default: *)
+  CLIO_CORS_ORIGINS    Allowed CORS origins for API (default: none)
+  CLIO_ALLOWED_HOSTS   Extra Host names the API accepts besides loopback
+  CLIO_API_TOKEN       Bearer token every API request except /health must send
 """
 
 
@@ -338,6 +340,16 @@ def main(argv: Sequence[str] | None = None) -> int:
         return _run_seed(namespace=args.namespace, namespaces=args.namespaces)
     if args.command == "serve":
         import uvicorn
+
+        from clio_agentic_search.api.access import api_token, is_loopback_host
+
+        if not is_loopback_host(args.host) and api_token() is None:
+            print(
+                f"refusing to serve on {args.host}: set CLIO_API_TOKEN so callers on the "
+                "network must authenticate, or bind 127.0.0.1",
+                file=sys.stderr,
+            )
+            return 2
 
         uvicorn.run(
             "clio_agentic_search.api.app:app",

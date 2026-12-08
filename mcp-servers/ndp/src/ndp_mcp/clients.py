@@ -1,14 +1,14 @@
 """NDP backends: the public CKAN catalog and a self-hosted NDP Endpoint API."""
 
-import asyncio
 import json
 import os
 import re
 from collections.abc import Callable
 from typing import Any
 
-import httpx
 from pydantic import BaseModel, Field
+
+from ndp_mcp.http_budget import NDPRequestError, _request_budget_s, budgeted_request
 
 
 class Dataset(BaseModel):
@@ -37,65 +37,41 @@ class _NDPHttpClient:
 
     def __init__(self, base_url: str):
         self.base_url = base_url.rstrip("/")
-        self.timeout = httpx.Timeout(30.0, connect=10.0)
+        # Every attempt draws on one total budget, so the tool fails with a typed
+        # error well inside a caller's own ceiling (clio-agent's is 180 s) instead
+        # of silently retrying past it (#351).
+        self.request_budget_s = _request_budget_s()
         self.max_retries = 3
         self.retry_delay = 1.0
 
     def _where(self) -> str:
         return f"{self.label} at {self.base_url} (configured via {self.env_var})"
 
-    async def _make_request(  # type: ignore[return]
+    async def _make_request(
         self,
         method: str,
         endpoint: str,
         params: dict[str, Any] | None = None,
         json_data: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
-        """Make HTTP request with retry logic."""
-        url = f"{self.base_url}{endpoint}"
-
-        for attempt in range(self.max_retries):
-            try:
-                async with httpx.AsyncClient(timeout=self.timeout) as client:
-                    if method.upper() == "GET":
-                        response = await client.get(url, params=params)
-                    elif method.upper() == "POST":
-                        response = await client.post(url, params=params, json=json_data)
-                    else:
-                        raise ValueError(f"Unsupported HTTP method: {method}")
-
-                    response.raise_for_status()
-                    return response.json()  # type: ignore[no-any-return]
-
-            except httpx.TimeoutException:
-                if attempt < self.max_retries - 1:
-                    await asyncio.sleep(self.retry_delay * (2**attempt))
-                    continue
-                raise Exception(
-                    f"Request timed out after {self.max_retries} attempts contacting "
-                    f"{self._where()}. Check that the URL is reachable or set "
-                    f"{self.env_var} to a working NDP server."
-                ) from None
-            except httpx.HTTPStatusError as e:
-                if e.response.status_code >= 500 and attempt < self.max_retries - 1:
-                    await asyncio.sleep(self.retry_delay * (2**attempt))
-                    continue
-                raise Exception(
-                    f"HTTP {e.response.status_code} from {self._where()}: {e.response.text}"
-                ) from e
-            except httpx.TransportError as e:
-                if attempt < self.max_retries - 1:
-                    await asyncio.sleep(self.retry_delay * (2**attempt))
-                    continue
-                raise Exception(
-                    f"Could not connect to {self._where()}: {e}. Check that the URL is "
-                    f"reachable or set {self.env_var} to a working NDP server."
-                ) from e
-            except Exception as e:
-                if attempt < self.max_retries - 1:
-                    await asyncio.sleep(self.retry_delay * (2**attempt))
-                    continue
-                raise Exception(f"Request failed: {str(e)}") from e
+        """One NDP request inside ``request_budget_s`` (see :func:`budgeted_request`)."""
+        try:
+            return await budgeted_request(
+                method,
+                f"{self.base_url}{endpoint}",
+                params,
+                json_data,
+                budget_s=self.request_budget_s,
+                max_retries=self.max_retries,
+                retry_delay=self.retry_delay,
+            )
+        except NDPRequestError as e:
+            if e.kind in ("remote_timeout", "remote_unreachable"):
+                e.args = (
+                    f"{e.args[0]}. Check that the {self._where()} is reachable or "
+                    f"set {self.env_var} to a working NDP server.",
+                )
+            raise
 
 
 class NDPClient(_NDPHttpClient):

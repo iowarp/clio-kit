@@ -232,9 +232,10 @@ def test_user_surface_hides_environment_materialization() -> None:
         "spack_locate",
         "spack_search",
         "spack_info",
-        "spack_install",
+        "spack_site_query",
     }
     assert "spack_environment" not in server.USER_TOOLS
+    assert "spack_install" not in server.USER_TOOLS
     assert "spack_load" not in server.USER_TOOLS | server.ADMIN_TOOLS
 
 
@@ -253,7 +254,7 @@ async def test_install_annotation_discloses_open_world_interaction() -> None:
         tools = await fresh_server.mcp.list_tools(run_middleware=False)
         install = next(tool for tool in tools if tool.name == "spack_install")
         assert install.annotations is not None
-        assert install.annotations.openWorldHint is True
+        assert install.annotations.open_world_hint is True
     finally:
         importlib.reload(server)
 
@@ -336,9 +337,15 @@ def test_main_runs_http_and_admin_main_selects_admin_profile(
     [
         (
             "user",
-            {"spack_find", "spack_locate", "spack_search", "spack_info", "spack_install"},
+            {
+                "spack_find",
+                "spack_locate",
+                "spack_search",
+                "spack_info",
+                "spack_site_query",
+            },
         ),
-        ("admin", {"spack_environment"}),
+        ("admin", {"spack_environment", "spack_install"}),
         (
             "all",
             {
@@ -346,6 +353,7 @@ def test_main_runs_http_and_admin_main_selects_admin_profile(
                 "spack_locate",
                 "spack_search",
                 "spack_info",
+                "spack_site_query",
                 "spack_install",
                 "spack_environment",
             },
@@ -479,7 +487,7 @@ def test_admin_entrypoint_sets_validated_spack_command_from_environment_transpor
         runpy.run_module("spack_mcp.admin_server", run_name="__main__")
 
         assert Path(os.environ["SPACK_MCP_COMMAND"]) == command.resolve()
-        assert observed == [{"transport": "http", "host": "0.0.0.0", "port": 8000}]
+        assert observed == [{"transport": "http", "host": "127.0.0.1", "port": 8000}]
     finally:
         importlib.reload(server)
 
@@ -509,6 +517,6 @@ def test_user_entrypoint_sets_command_and_runs_http(
         runpy.run_module("spack_mcp.user_server", run_name="__main__")
 
         assert Path(os.environ["SPACK_MCP_COMMAND"]) == command.resolve()
-        assert observed == [{"transport": "http", "host": "0.0.0.0", "port": 8000}]
+        assert observed == [{"transport": "http", "host": "127.0.0.1", "port": 8000}]
     finally:
         importlib.reload(server)

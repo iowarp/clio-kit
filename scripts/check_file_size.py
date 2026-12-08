@@ -74,7 +74,11 @@ RATCHET_BASELINE: dict[str, int] = {
     # #376 (v3.7.2 mint): jarvis_add_step_tool and append_pkg_tool both gain
     # the `target` parameter (interceptor target-binding) plus its Field
     # description; 1582 -> 1605 (real count via `wc -l`).
-    "mcp-servers/jarvis/src/jarvis_mcp/server.py": 1602,
+    # #385: the step tools' config-key guard lives in step_settings.py, and
+    # jarvis_edit_step's config checks moved there with it; 1602 -> 1599.
+    # #391 (target collision check), #439 (loopback HTTP host) and #450
+    # (pipeline-loading tools drop readOnlyHint); 1599 -> 1605.
+    "mcp-servers/jarvis/src/jarvis_mcp/server.py": 1605,
     # #362 wave 1: NOT split this wave (deferred -- see the wave-1 PR
     # description). Still the 6-class monolith measured at campaign kickoff.
     # Next wave: split into owner modules by concern (pipeline lifecycle,
@@ -85,11 +89,20 @@ RATCHET_BASELINE: dict[str, int] = {
     # NEW owner module (artifact_content.py), not here; this file only grew
     # by the trivial call-site wiring inside get_execution() that has to live
     # where get_execution() itself lives, 3521 -> 3529.
-    "mcp-servers/jarvis/src/jarvis_mcp/capabilities/jarvis_handler.py": 3658,
+    # fix/jarvis-pipeline-environment-capture-v2: _build_pipeline_env falls back
+    # to EnvironmentManager capture (jarvis-cd 1.8 Pipeline has no build_env),
+    # 3658 -> 3679.
+    "mcp-servers/jarvis/src/jarvis_mcp/capabilities/jarvis_handler.py": 3679,
     # #362: NOT split this wave -- out of wave-1 scope (jarvis-only). Flat
     # FastMCP function surface, no god-class; still needs an owner-module cut.
     "mcp-servers/hdf5/src/hdf5_mcp/server.py": 2366,
-    "mcp-servers/pandas/src/pandas_mcp/server.py": 1343,
+    # clio-agent#1325 (feat/mrtr-size-guard): lean file->file returns plus the
+    # load_data MRTR size guard (InputRequiredResult, gated on the
+    # agent-driven-elicitation extension). 1343 -> 1622.
+    # #438/#441/#442: row filtering and path checks moved to owner modules,
+    # 1622 -> 1604; load_data reports a missing file as not found, 1604 -> 1607;
+    # its description points HDF5 at the hdf5 server, 1607 -> 1608.
+    "mcp-servers/pandas/src/pandas_mcp/server.py": 1608,
     # clio-kit#370: SpackInstallResult + install_spec moved to a new owner
     # module (provisioning.py, real installs with a full on-disk build log
     # and typed recipe_not_found/build_failure/timed_out errors), shedding
@@ -111,7 +124,7 @@ RATCHET_BASELINE: dict[str, int] = {
     # (jarvis_get_execution's artifacts filter gained content_max_bytes, a
     # deliberate wire-visible additive change); one more historical-artifact
     # entry (jarvis-user-v3.6.json) recorded, 931 -> 932.
-    "src/clio_kit/mcp_contracts.py": 918,
+    "src/clio_kit/mcp_contracts.py": 913,
     "src/clio_kit/env_cache.py": 712,
     "mcp-servers/darshan/src/darshan_mcp/capabilities/darshan_parser.py": 828,
     "mcp-servers/parquet/src/parquet_mcp/capabilities/parquet_handler.py": 931,

@@ -11,6 +11,7 @@ from fastmcp.prompts import Message
 from dotenv import load_dotenv
 import logging
 from . import mcp_handlers
+from .path_policy import AllowedRootsMiddleware
 
 # Configure logging
 logging.basicConfig(
@@ -24,11 +25,12 @@ load_dotenv()
 # Initialize MCP server
 mcp: FastMCP = FastMCP(
     "parallel-sort",
-    version="2.3.3",
+    version="2.3.4",
     instructions=(
         "Sorts large files using parallel algorithms. "
         "Configure sort parameters, execute sorts with progress tracking, and verify results."
     ),
+    middleware=[AllowedRootsMiddleware()],  # file paths stay in the allowed folders
 )
 
 
@@ -435,7 +437,7 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description="Parallel Sort MCP Server")
     parser.add_argument("--transport", choices=["stdio", "http"], default=None)
-    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
     transport = args.transport or os.getenv("MCP_TRANSPORT", "stdio")

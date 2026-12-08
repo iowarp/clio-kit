@@ -3,7 +3,7 @@
   "name": "io.github.iowarp/parquet-mcp",
   "title": "CLIO Parquet",
   "description": "Summarize Parquet files, preview columns, read row slices and aggregate values.",
-  "version": "2.3.1",
+  "version": "2.3.2",
   "repository": {
     "url": "https://github.com/iowarp/clio-kit",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "pypi",
       "identifier": "clio-kit",
-      "version": "2.13.0",
+      "version": "2.14.0",
       "transport": {
         "type": "stdio"
       },

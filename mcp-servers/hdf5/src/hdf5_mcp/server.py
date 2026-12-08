@@ -74,6 +74,7 @@ from .statistics import (
     format_statistics,
 )
 from .config import get_config
+from .slice_spec import parse_slice_spec
 from .resources import ResourceManager, LazyHDF5Proxy, discover_hdf5_files_in_roots
 
 
@@ -153,7 +154,7 @@ async def lifespan(app):
 # Create FastMCP server with lifespan and instructions
 mcp = FastMCP(
     name="hdf5",
-    version="2.3.1",
+    version="2.3.2",
     instructions="""
         HDF5 FastMCP provides comprehensive HDF5 file operations with AI intelligence.
 
@@ -965,7 +966,7 @@ async def hdf5_batch_read(
 
     Args:
         paths: Comma-separated dataset paths or JSON array
-        slice_spec: Optional slice specification
+        slice_spec: Optional selection for every dataset, e.g. "0:10, :, 5"
         ctx: Context for progress reporting
 
     Returns:
@@ -984,13 +985,12 @@ async def hdf5_batch_read(
         logger.info(f"Reading {len(path_list)} datasets in parallel")
         await ctx.report_progress(0, len(path_list), "Starting batch read")
 
-    # Parse slice
     slice_obj = None
     if slice_spec:
         try:
-            slice_obj = eval(f"np.s_[{slice_spec}]")
-        except Exception:
-            raise ToolError(f"Invalid slice specification: {slice_spec}")
+            slice_obj = parse_slice_spec(slice_spec)
+        except ValueError as error:
+            raise ToolError(str(error)) from error
 
     # Parallel batch reading
     results = {}
@@ -2328,7 +2328,7 @@ def main():
         help="Transport protocol (default: stdio)",
     )
     parser.add_argument(
-        "--host", default="0.0.0.0", help="Host for HTTP transport (default: 0.0.0.0)"
+        "--host", default="127.0.0.1", help="HTTP transport host (default: 127.0.0.1)"
     )
     parser.add_argument(
         "--port", type=int, default=8765, help="Port for HTTP transport (default: 8765)"

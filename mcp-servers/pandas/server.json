@@ -3,7 +3,7 @@
   "name": "io.github.iowarp/pandas-mcp",
   "title": "CLIO Pandas",
   "description": "Load tabular data, then clean, filter, group, merge and summarize it with pandas.",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "repository": {
     "url": "https://github.com/iowarp/clio-kit",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "pypi",
       "identifier": "clio-kit",
-      "version": "2.13.0",
+      "version": "2.14.0",
       "transport": {
         "type": "stdio"
       },
@@ -31,7 +31,7 @@
   "tools": [
     {
       "name": "load_data",
-      "description": "Load and parse data from CSV, Excel, JSON, Parquet, or HDF5 files with optional column selection and row limiting."
+      "description": "Load and parse data from CSV, Excel, JSON or Parquet files (HDF5 is read by the hdf5 server) with optional column selection and row limiting. For large files, clio-aware clients are asked to narrow the result via the MRTR size-guard (#1325)."
     },
     {
       "name": "save_data",

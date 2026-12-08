@@ -572,7 +572,7 @@ class TestReleaseRegressions:
         from fastmcp import Client
 
         async with Client(server.mcp) as client:
-            assert client.server_info.version == "2.2.10"
+            assert client.server_info.version == "2.2.11"
 
 
 class TestBackendSelection:

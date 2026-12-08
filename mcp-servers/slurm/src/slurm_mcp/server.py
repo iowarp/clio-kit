@@ -68,7 +68,7 @@ logger = logging.getLogger(__name__)
 # Initialize FastMCP server instance
 mcp: FastMCP = FastMCP(
     "slurm",
-    version="3.1.1",
+    version="3.1.2",
     instructions=(
         "Manages HPC jobs via the Slurm workload manager. "
         "Submit jobs, monitor queue status, cancel jobs, and manage node allocations."
@@ -727,7 +727,7 @@ def main() -> None:
             "only the original granular tools; 'all' is an alias for admin."
         ),
     )
-    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
     transport = args.transport or os.getenv("MCP_TRANSPORT", "stdio")

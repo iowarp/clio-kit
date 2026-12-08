@@ -25,7 +25,7 @@ load_dotenv()
 # Initialize MCP server
 mcp: FastMCP = FastMCP(
     "darshan",
-    version="2.2.8",
+    version="2.2.9",
     instructions=(
         "Analyzes I/O performance logs from Darshan profiler. "
         "Open log files, examine module data, analyze counters, and generate performance insights."
@@ -324,7 +324,7 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description="Darshan MCP Server")
     parser.add_argument("--transport", choices=["stdio", "http"], default=None)
-    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
     transport = args.transport or os.getenv("MCP_TRANSPORT", "stdio")

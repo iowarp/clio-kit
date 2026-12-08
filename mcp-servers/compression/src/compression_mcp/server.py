@@ -18,7 +18,7 @@ logger = logging.getLogger(__name__)
 
 mcp: FastMCP = FastMCP(
     "compression",
-    version="2.2.8",
+    version="2.2.9",
     instructions=(
         "Provides gzip file compression and decompression. "
         "Use compress_file to reduce file size, decompress_file to restore originals."
@@ -97,7 +97,7 @@ def main() -> None:
 
     parser = argparse.ArgumentParser(description="Compression MCP Server")
     parser.add_argument("--transport", choices=["stdio", "http"], default=None)
-    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
     transport = args.transport or os.getenv("MCP_TRANSPORT", "stdio")

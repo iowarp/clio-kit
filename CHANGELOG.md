@@ -2,8 +2,231 @@
 
 All notable user-facing changes to CLIO Kit are documented here, newest first.
 
-## Unreleased
+## 2.14.0 - 2026-12-08
 
+Agents can now watch a run as it happens and know what the person sees:
+paraview opens a live view on a source that is still being written, joins a
+pvserver inside a cluster job, follows each new step and reports which frame
+the person was shown. A new clio-core-skills collection teaches agents to
+compose and extend CLIO Core. Tools that reach files, hosts or the network are
+held to safe defaults, tools that run a package's code ask before they run, and
+a slow remote fails with a typed error inside a bounded time. This release also
+carries the changes prepared as 2.13.1, which was never tagged.
+
+Behaviour changes to check before upgrading: pandas and parallel-sort open
+files only under allowed folders, servers started with HTTP transport listen on
+127.0.0.1, web, geo and clio-agentic-search refuse private or unlisted hosts by
+default, and a few tools lost `readOnlyHint`, so clients ask before running
+them. Each entry below names the setting that restores the old behaviour.
+
+- **pandas 2.4.2 and parallel-sort 2.3.4 open files only in allowed folders**:
+  a tool's file paths must be under the server's working directory, under
+  `CLIO_KIT_ARTIFACTS` when it is set, or under the folders listed in
+  `PANDAS_MCP_ALLOWED_ROOTS` or `PARALLEL_SORT_MCP_ALLOWED_ROOTS` (separated by
+  `:` on Linux and macOS, `;` on Windows). Hidden files and folders below them
+  are not opened, and a path outside them, including through a symbolic link,
+  is refused before the tool runs. List your data folders in the variable to
+  keep reading them (#442).
+- **pandas filters rows without `DataFrame.query` and no longer reads HDF5**:
+  row filters, including the size guard's narrowing of a large file, run
+  through the server's own comparison parser, so a filter can no longer run
+  Python (#438). `read_hdf` can run code stored in the file, so pandas refuses
+  HDF5 and points to the hdf5 server (#441).
+- **HTTP transport listens on 127.0.0.1 by default**: a server started with
+  `--transport http` binds loopback instead of `0.0.0.0`. Pass
+  `--host 0.0.0.0` to serve other machines (#439).
+- **web 2.1.7 and geo 2.4.2 reach only public hosts**: `fetch` checks the
+  address where it connects, so other spellings of a private address and names
+  that resolve to one are refused, and each redirect is checked again
+  (`WEB_ALLOW_PRIVATE_HOSTS` allows them) (#444). geo's `query_arcgis_features`
+  refuses loopback and private hosts unless `GEO_ALLOW_PRIVATE_HOSTS` is set,
+  does not follow redirects to another host, and no longer claims to be
+  read-only, since it writes a GeoJSON file (#443).
+- **ndp 2.2.11, one time budget per request**: an NDP request and its retries
+  share `NDP_REQUEST_BUDGET_S` (default 30 s). A remote that does not answer
+  fails at once with a typed `remote_timeout` error that names the URL and the
+  variable that sets it; connection failures and HTTP 5xx are retried only
+  while the budget lasts. A hung endpoint used to take 93 s or more and end
+  with an untyped error (#393).
+- **hdf5 2.3.2 parses batch-read slices**: slice text in a batch read is parsed
+  instead of evaluated (#437).
+- **jarvis 3.7.8 refuses step config keys that collide with the step tools'
+  own arguments**, such as `target`, instead of silently taking one of the two
+  (#391).
+- **plot 2.2.9 applies `max_rows` while reading**: `plot_timeseries` stops
+  reading at `max_rows` and says when the series was truncated (#392).
+- **clio-agentic-search closes CORS by default and checks the Host header**:
+  set `CLIO_CORS_ORIGINS` to allow browser origins and `CLIO_ALLOWED_HOSTS` to
+  accept names besides loopback; when `CLIO_API_TOKEN` is set, every request
+  except `/health` must send it as a bearer token (#445).
+- **Servers whose HTTP transport changed** also take a patch release: adios
+  2.3.3, arxiv 2.2.9, chronolog 2.0.7, compression 2.2.9, darshan 2.2.9, lmod
+  3.0.5, node-hardware 2.3.4, parquet 2.3.2, seismology 2.3.5, slurm 3.1.2,
+  spack 3.0.1 and terrain 2.3.1.
+- **Locked dependencies carry current security fixes**: the 28 server locks
+  and clio-agentic-search's lock that held filelock 4.2.12 take 4.3.3, web
+  takes lxml-html-clean 0.4.7 and copernicus takes semver 3.2.1. PyTables has
+  no fixed release for its HDF5 attribute unpickling (CVE-2026-134019); pandas
+  only writes HDF5, so its audit lists that advisory as reviewed.
+- **paraview 3.3.12, a viewer count of 0 says it is read live**: in the Wing 2
+  take, `scene_state` read "0 viewer(s) connected" while no CLIO window showed the
+  view yet, and the agent could take one such read as final. With no viewer
+  connected, `open_view`, `scene_state` and `capture` now add that the count is
+  read live: a page that shows the view, or one reconnecting after a reload,
+  counts as soon as it connects, so the agent reads again before concluding
+  nobody sees it.
+- **paraview 3.3.11, a view opened before the first step waits for it**: in the
+  Xcompact3d wing take on a cluster, `open_view` opened the solver's ADIOS2 BP5
+  folder after the writer had made its first files but before its index existed.
+  ParaView's VTX reader failed to read it, and asked for data after that, it
+  ended the pvserver and the person's view. `open_view` now waits for a growing
+  source's first whole step in every form it reads: a BP output with no index
+  yet, an empty file or folder, a BP4 index with no step, or a file still being
+  written. A stream reader (the ADIOS2 VTX reader, Fides) that finds no step is
+  removed before anything asks it for data, growing or not, and `open_view` says
+  no step can be read yet.
+- **paraview 3.3.10, a step caught mid-write never takes the view down**: on the
+  Xcompact3d wing runs on a cluster, the solver named each new step in its ADIOS2
+  BP5 index before the pvserver's node saw all of that step's bytes on the shared
+  file system. ParaView's reader re-opened the output, waited a few seconds,
+  failed, and ParaView crashed with it, ending the person's live view. A growing
+  BP5 output is now read through a view kept beside it (links to its files and
+  an index of its own) that names only the steps the pvserver's machine can read
+  whole. The person sees the last whole step and the next as it lands, and the
+  run's folder is never touched. A single file or folder written in place (a BP4
+  output, a NetCDF history) is re-read once it has been still for
+  `PARAVIEW_FILE_SETTLE` seconds, as file series already were.
+- **paraview 3.3.9, the person's view stays linked through long renders**: on
+  the OpenSEMBA cluster pilots the node half's loop was held 15 to 25 s by
+  renders, scripts and re-reads of a growing source over the relay's forward.
+  Every ParaView call holds Python's lock and its pvserver link, so that work
+  cannot leave the loop, and the page's websocket heartbeat ran on the same
+  loop: its pong was read after the deadline had fired, the live link closed,
+  and the panel never got its first frame while the agent's own captures still
+  drew. The viewers' links now end in a small helper process (the porter) that
+  never runs ParaView, so it answers each page's heartbeat on time however long
+  a render takes, and a page that really stopped answering still loses its link.
+  The node log names each hold and the work in it. Titles and labels are drawn
+  as written: VTK sent any text with a `|` to matplotlib, which read the bars as
+  table borders ('Native |E| (V/m)' showed as 'Native E (V/m)') or, where its
+  parser could not start, logged "MaskParser is not initialized!" on every
+  render; `$...$` is no longer typeset as math. `capture` now returns structured
+  `person_view` (`drawn`, `live`, `viewers`, `frames_shown`, `last_frame_age`),
+  `scene_state` says whether a picture has been shown, and the view no longer
+  reports a blank kept picture or a `live` link before anything was drawn, so
+  an agent can tell its own render from a frame the person saw.
+- **paraview 3.3.8, a gap in the link to a pvserver is waited out**: when a
+  relay serve's link to a pvserver in a cluster job dropped while the job ran,
+  the view's join through the still-listening forward failed and the view ended
+  as if the pvserver had gone, so the person never saw the run's last frames.
+  A join that fails while the pvserver's address still takes connections now
+  means the link is down, not the pvserver: the node half and the view say
+  ParaView is waiting for the link (`pvserver_link_waiting`), and it joins again
+  with the same scenes, 2 s apart and then up to 30 s, with no limit on tries,
+  until the link is back or the address closes (the serve ended).
+- **paraview 3.3.7, every picture says which frame it shows**: `capture`,
+  `export_artifact` and `export_animation` rendered the view's current step, but
+  their text never said which one. On a followed series an agent could not tell
+  whether a picture was the frame it expected, and ended a live take with "the
+  last live screenshot could not be tied to a specific frame". Each picture's
+  text now states the shown time and step and, for a file series, which frame of
+  how many and its file, as ParaView's reader reports it (`FileNameInfo`), with
+  how many newer steps are read and whether the follow has found files on disk it
+  has not read yet. An animation names its first and last frames. A file
+  holding its own steps (such as a `.pvd`) gives its step; data without time
+  says nothing of time.
+- **paraview 3.3.6, a restarted server starts its own node half behind a new
+  fence**: a server launch shared the ParaView node half another launch had
+  started, assuming every launch shares loopback. A sandboxed launch has its
+  own network fence (a Windows AppContainer, a Linux network namespace), so the
+  new launch's connection to the old node half was dropped, and the link read
+  that timeout as a busy node: `open_view` waited, reporting "it is busy (a
+  long render holds it)", for as long as the call lasted. The node half now
+  records its fence in `node.json` and is shared only with launches behind the
+  same fence; launches that share host loopback (macOS, an unfenced launch)
+  still share it. Only a reply that does not come is read as busy: a
+  connection that cannot be made means the node half is unreachable, and the
+  front starts its own node half beside it and restores the scene from its
+  saved manifest, leaving the other launch's view running.
+
+- **paraview 3.3.5, the fetched ParaView client is 5.13.3**: clio-kit fetches
+  Kitware's ParaView 5.13.3, the newest 5.13 build, where it fetched 5.13.1. A
+  client joins any pvserver of its own series (ParaView's handshake names only
+  major.minor), so `PARAVIEW_VERSION=5.13.1` is met by 5.13.3 and a site's
+  5.13.1 pvservers keep working. A machine that already holds 5.13.1 keeps
+  using it while 5.13.3 is fetched in the background, then moves to it; a
+  `pvpython` of the series on `PATH` is still used as it is. On Windows the
+  build unpacks through extended-length paths, so a cache folder of ordinary
+  length no longer passes `MAX_PATH` and stalls the fetch.
+
+- **paraview 3.3.4, a scene reopens on its pvserver's new address**: the server
+  kept each scene bound to the pvserver it first opened on for the life of the
+  process, so after a relay agent restart moved the serve's forward to a new
+  local port, `open_view(scene=..., pvserver=<new address>)` refused with
+  `scene_elsewhere` until the server was restarted. A scene is now let go once
+  the node half that showed it has ended (it went, lost its pvserver, or was
+  being joined again on the old address): any start again on the old address
+  is stopped, its last save is waited for, and the scene is restored on the new
+  pvserver. A scene whose node half still shows it keeps `scene_elsewhere`.
+
+- **paraview 3.3.3, quick calls during page renders, and reopens that say a
+  relay forward moved**: a page's picture asks (on mount, resize, a stale
+  image, an app update) each ran a full remote render back to back while the
+  node's loop was held, so over a relay forward a `scene_state` waited 98 s
+  behind pictures no page still needed. Asks are now noted and one picture per
+  view is drawn, the newest, after waiting calls have started; pictures and
+  background stages (follow, catch-up) leave the loop free after each other so
+  health checks and calls get in between. A first join of a pvserver no longer
+  retries a refused address for 60 s: a reopen that replays a saved address
+  after a relay agent restart (the forward's local port changed) fails in
+  seconds and says to pass the serve's current address. A dropped link's
+  rejoin still retries.
+- **paraview 3.3.2, slow renders no longer stall tool calls or live series**:
+  a viewer page whose picture had not counted as shown asked the node for a
+  full fresh render every 1 to 8 s, whether or not its last ask had been
+  answered. When one remote render took that long or longer, as over a relay
+  forward, the asks queued in the page's connection and ran back to back
+  without the node's event loop yielding, so `open_view`, `scene_state`,
+  health checks and the growth watcher waited behind them: a series opened at
+  its first frame never moved to the frames written after it, and a reopen sat
+  unanswered for minutes. A page now asks again only after its last ask is
+  answered, gives up after four answered asks per size (with a console
+  warning), and each ask yields to waiting calls before it renders. A growth
+  check interrupted before its re-read no longer marks the new files as read,
+  so the next check picks them up.
+
+- **paraview 3.3.1, view descriptors with `geometry`**: the vendored
+  `clio.view-descriptor.v1` schema is clio-jarvis's at da4a68a5 (SHA-256
+  d48f3b4b…0829), the copy clio-relay 2.0.0a101 checks served descriptors
+  against, so a descriptor relay passes on with a `geometry` list (surface
+  files such as a body's STL, each with an optional label and `visible`) is one
+  `open_view` documents and takes: each surface opens beside the data as its own
+  scene object, hidden when `visible` is false, and one ParaView cannot read is
+  named in the dataset's note. The schema's bytes are now checked against that
+  SHA-256 when loaded. A live view whose connector is cleared or pointed
+  elsewhere now ends with that reason instead of staying on "Reconnecting", and
+  it keeps checking after a status call fails. The node folder is keyed by
+  version, so ParaView machines prepare a new one on first use.
+
+- **MCP servers start with one OpenBLAS thread**: `clio-kit mcp-server` sets
+  `OPENBLAS_NUM_THREADS=1` for the server unless you set it yourself. OpenBLAS
+  commits 32 MB per worker thread when numpy loads, one per extra logical CPU,
+  so a numpy server on a 12-CPU machine committed about 430 MB before its first
+  call; it now commits about 70 MB. Set the variable to restore threaded BLAS.
+
+- **paraview, no BP5-specific follow**: the node no longer parses a growing
+  ADIOS2 BP5 folder's index and metadata to read only whole steps, no longer
+  keeps BP5 readers open through a rollback, and `watch_steps` no longer ends
+  as `finished` from the BP index's writer flag. A growing folder or file
+  series is followed as any source is: re-read when what is on disk changes,
+  with a pattern's files read once they have settled. Reading a finished BP
+  output is unchanged.
+
+- **jarvis: three pipeline tools now ask before they run**: `load_pipeline`,
+  `export_pipeline` and `get_pkg_config` no longer carry `readOnlyHint`.
+  Loading a pipeline imports each step's package and runs its constructor and
+  hooks, so clients that auto-approve read-only tools now ask first. The user
+  contract (`jarvis-user-v3.7.2`) is unchanged.
 - **clio-core-skills, a new skill collection for CLIO Core**: `storage-compose`
   chooses and orders the shipped modules into a `compose` section and states
   what an acknowledged put means, when data is durable and what each failure
@@ -16,6 +239,45 @@ All notable user-facing changes to CLIO Kit are documented here, newest first.
   `clio-cae`.
   Install with `clio-kit skill install --bundle clio-core` or
   `claude plugin install clio-core-skills@clio-kit`.
+- **paraview 3.3.0, joins a running pvserver**: `PARAVIEW_PVSERVER` names a
+  `pvserver` (`host:port`, such as a relay's local port for one running in a
+  cluster job) for the node half to join. Datasets, globs and the steps of a
+  growing source are then read and checked on the server's machine, so only
+  the rendered view crosses. `PARAVIEW_VERSION` pins the ParaView the node
+  half must run; when this machine has no `pvpython` of that version, the
+  server fetches Kitware's official binaries into clio-kit's cache, checked
+  against a pinned SHA-256 (5.13.1 for Windows x86-64). The node half runs
+  ParaView 5.13 and Python 3.10 as well as 6.x, and natively on Windows.
+- **paraview 3.2.0, a view that follows a growing source**: `open_view` takes
+  a `view` descriptor (`clio.view-descriptor.v1`, vendored from clio-jarvis)
+  naming the reader, its properties, how to follow and the first display. As
+  the source grows (an ADIOS2 BP output still being written, or a series of
+  files), the node re-reads the reader's time steps: a view on the latest step
+  moves to each new step, and a view set to an earlier step stays there and
+  reports how many newer steps exist. `watch_steps` runs as an MCP task and
+  reports every new step as task progress, and the view reports each step to
+  the agent. `measure_over_time` returns a field's statistics at every step for
+  analysis after a run. Colour map names without their qualifier
+  ("Viridis (matplotlib)") resolve, a fixed colour range survives later display
+  changes, and a free colour range grows with the data while following.
+  ParaView machines prepare a new `3.2.0` folder (saved scenes are carried
+  over). A host that runs each server in its own sandbox no longer blocks
+  ParaView in its other conversations: a node half left by another sandbox,
+  which cannot be reached or stopped from outside it, is left alone and the
+  front runs its own beside it. Each node half clears the records of node
+  halves whose sandbox has gone, so they do not accumulate. `open_view` with
+  no path and no running ParaView session opens an empty scene that
+  `run_scene_script` fills, instead of failing with `no_dataset`. A growing
+  ADIOS2 BP5 output can be opened as soon as its run starts: `open_view` waits
+  while the folder changes until a whole step is on disk, and the node reads a
+  growing BP5 folder only when its index, metadata and data agree. ParaView's
+  reader took the node down on a folder whose index ran ahead of its metadata.
+  Scene scripts can name ParaView 5 colour presets ("Viridis (matplotlib)"),
+  and `ColorBy(display, None)` on an uncoloured display does nothing.
+- **paraview tools declare their behaviour**: every tool sets the read-only,
+  destructive and idempotent hints and carries tags, and the server offers an
+  `explore_dataset` prompt that opens a dataset, measures it and captures the
+  view.
 - **Clio Coder support removed**: Clio Coder is archived. The
   `clio-coder-skills` plugin and its 39 adapted skills are gone, so
   `clio-kit skill install --bundle clio-coder` and

@@ -4,8 +4,26 @@ Data I/O capabilities for loading and saving data in various formats.
 
 import pandas as pd
 import os
-from typing import Optional, List
+from typing import Any, Optional, List
 import traceback
+
+
+def json_safe_records(records: List[dict[str, Any]]) -> List[dict[str, Any]]:
+    """Convert NaN and numpy scalars in DataFrame records to JSON-native values, in place."""
+    for record in records:
+        for key, value in record.items():
+            if pd.isna(value):
+                record[key] = None
+            elif hasattr(value, "dtype"):
+                if "int" in str(value.dtype):
+                    record[key] = int(value)
+                elif "float" in str(value.dtype):
+                    record[key] = float(value)
+                elif "bool" in str(value.dtype):
+                    record[key] = bool(value)
+                else:
+                    record[key] = str(value)
+    return records
 
 
 def load_data_file(
@@ -21,7 +39,9 @@ def load_data_file(
 
     Args:
         file_path: Path to the data file
-        file_format: File format (csv, excel, json, parquet, hdf5)
+        file_format: File format (csv, excel, json, parquet). HDF5 is not read
+            here: pandas' read_hdf can run code stored in the file; use the
+            hdf5 server.
         sheet_name: Sheet name for Excel files
         encoding: File encoding
         columns: Specific columns to load
@@ -51,6 +71,17 @@ def load_data_file(
                 ".hdf5": "hdf5",
             }
             file_format = format_map.get(file_extension, "csv")
+        if file_format == "hdf5":
+            # read_hdf goes through PyTables, which unpickles object columns and
+            # attributes from the file, so a crafted file runs code when loaded.
+            return {
+                "success": False,
+                "error": (
+                    "HDF5 files are not loaded by the pandas server: pandas' read_hdf "
+                    "can run code stored in the file. Read HDF5 with the hdf5 server."
+                ),
+                "error_type": "UnsupportedFormat",
+            }
 
         # Load data based on format
         if file_format == "csv":
@@ -74,10 +105,6 @@ def load_data_file(
             df = pd.read_parquet(file_path, columns=columns)
             if nrows:
                 df = df.head(nrows)
-        elif file_format == "hdf5":
-            df = pd.read_hdf(file_path, key="data", columns=columns)
-            if nrows:
-                df = df.head(nrows)
         else:
             return {
                 "success": False,
@@ -86,22 +113,7 @@ def load_data_file(
             }
 
         # Convert data to JSON-serializable format
-        data_dict = df.to_dict("records")
-
-        # Convert numpy types to Python native types for JSON serialization
-        for record in data_dict:
-            for key, value in record.items():
-                if pd.isna(value):
-                    record[key] = None
-                elif hasattr(value, "dtype"):
-                    if "int" in str(value.dtype):
-                        record[key] = int(value)
-                    elif "float" in str(value.dtype):
-                        record[key] = float(value)
-                    elif "bool" in str(value.dtype):
-                        record[key] = bool(value)
-                    else:
-                        record[key] = str(value)
+        data_dict = json_safe_records(df.to_dict("records"))
 
         # Get basic info
         info = {

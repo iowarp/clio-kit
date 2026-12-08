@@ -35,7 +35,7 @@ def _new_mcp() -> FastMCP:
 
     return FastMCP(
         "web",
-        version="2.1.6",
+        version="2.1.7",
         instructions=(
             "Use search to discover sources and fetch to read HTTP(S), DOI, HTML, text, "
             "PDF, and structured-document targets. Fetch supports durable tasks; query them for "
@@ -64,14 +64,26 @@ async def fetch(
     ] = None,
     max_bytes: Annotated[
         int | None,
-        Field(description="Override the configured response size cap in bytes."),
+        Field(
+            description=(
+                "Maximum raw bytes for ordinary HTML/text downloads, before extraction. "
+                "This is not an output, character, or token limit; "
+                "large HTML can yield short text. "
+                "Omit to use the configured download cap. Extracted results are paged separately "
+                "by the client. Documents/binary downloads use a separate configured cap. "
+                "to_file does not change download caps."
+            )
+        ),
     ] = None,
     timeout: Annotated[
         float | None,
         Field(description="Override the configured per-request read timeout in seconds."),
     ] = None,
 ) -> dict[str, Any]:
-    """Fetch a URL or DOI inline or as a queryable, cancellable MCP task."""
+    """Fetch a URL or DOI inline or as a queryable, cancellable MCP task.
+
+    max_bytes limits the raw download before extraction, independently of result paging.
+    """
 
     return await fetch_target(
         settings,
@@ -308,7 +320,7 @@ def main() -> None:
         help="Unified CLIO Web Search URL for search, documents, and task discovery.",
     )
     parser.add_argument("--transport", choices=["stdio", "http"], default=None)
-    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     args = parser.parse_args()
     selected = args.provider or ("searxng" if args.remote_url else settings.search_provider)

@@ -3,7 +3,7 @@
   "name": "io.github.iowarp/geo-mcp",
   "title": "CLIO Geo",
   "description": "MCP server for rendering GeoJSON vector layers into map images with basemaps",
-  "version": "2.4.1",
+  "version": "2.4.2",
   "repository": {
     "url": "https://github.com/iowarp/clio-kit",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "pypi",
       "identifier": "clio-kit",
-      "version": "2.13.0",
+      "version": "2.14.0",
       "transport": {
         "type": "stdio"
       },
@@ -43,7 +43,7 @@
     },
     {
       "name": "query_arcgis_features",
-      "description": "Query an ArcGIS FeatureServer layer (with optional lon/lat bbox and where clause) and write the returned features to a local GeoJSON file. The saved FeatureCollection can be fed directly into render_feature_map, points_in_polygons, or bounding_box."
+      "description": "Query an ArcGIS FeatureServer layer (with optional lon/lat bbox and where clause) and write the returned features to a local GeoJSON file. The saved FeatureCollection can be fed directly into render_feature_map, points_in_polygons, or bounding_box. Hosts on loopback or private networks are refused unless GEO_ALLOW_PRIVATE_HOSTS is set."
     },
     {
       "name": "geocode",

@@ -3,7 +3,7 @@
   "name": "io.github.iowarp/compression-mcp",
   "title": "CLIO Compression",
   "description": "Compress and decompress files with gzip and report the compression ratio.",
-  "version": "2.2.8",
+  "version": "2.2.9",
   "repository": {
     "url": "https://github.com/iowarp/clio-kit",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "pypi",
       "identifier": "clio-kit",
-      "version": "2.13.0",
+      "version": "2.14.0",
       "transport": {
         "type": "stdio"
       },

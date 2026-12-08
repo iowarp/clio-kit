@@ -1,6 +1,6 @@
 [project]
 name = "jarvis-mcp"
-version = "3.7.7"
+version = "3.7.8"
 description = "JARVIS-CD MCP with a compact user pipeline contract and explicit admin compatibility profiles"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -68,3 +68,8 @@ markers = [
   "integration: integration tests that may exercise multiple components",
   "performance: performance-oriented tests",
 ]
+
+[tool.ruff.lint]
+# ruff 0.16 widened the implicit default rule set; keep the rules this
+# server has been checked against (the pre-0.16 defaults).
+select = ["E4", "E7", "E9", "F"]

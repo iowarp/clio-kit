@@ -98,11 +98,18 @@ def describe(
         return f"script:{step.get('id')}", text
     if name == "set_timestep":
         state = result.get("time") or {}
+        if state.get("chart"):
+            follows = state.get("follow_latest", True)
+            return "time", (
+                "the chart following the newest rows" if follows else "the chart parked"
+            )
         steps = state.get("steps") or 0
         text = f"time step {int(state.get('index', 0)) + 1} of {steps}"
         if state.get("time") is not None:
             text += f" (time {_num(state['time'])})"
-        if state.get("follow_latest"):
+        if result.get("ended"):
+            text = f"the run ended; read once more, {text}"
+        elif state.get("follow_latest"):
             text += ", following the latest step"
         return "time", text
     if name in ("set_camera", "fit_camera"):

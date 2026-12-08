@@ -9,6 +9,8 @@ import os
 from typing import Optional, Dict, Any
 import traceback
 
+from .data_io import json_safe_records
+
 # Map deprecated frequency aliases to pandas 3.x equivalents
 _FREQ_ALIASES: dict[str, str] = {
     "M": "ME",
@@ -189,15 +191,23 @@ def time_series_operations(
         )
         result_df.to_csv(output_path, index=False)
 
-        # Convert to JSON-serializable format (limit to first 100 rows)
-        result_dict = result_df.head(100).to_dict("records")
+        # C1 lean return (#1325): time-series results can be large; return a
+        # bounded preview. The full result is on disk at output_file.
+        _preview_n = 5
+        rows_written = len(result_df)
+        preview = json_safe_records(result_df.head(_preview_n).to_dict("records"))
 
         return {
             "success": True,
             "file_path": file_path,
             "output_file": output_path,
+            "rows_total": df.shape[0],
+            "rows_written": rows_written,
+            "columns": list(result_df.columns),
+            "preview": preview,
+            "preview_truncated": rows_written > _preview_n,
             "operation_info": operation_info,
-            "results": result_dict,
+            "results": preview,  # backward-compat alias: same bounded preview
             "message": f"Time series {operation} operation completed",
         }
 

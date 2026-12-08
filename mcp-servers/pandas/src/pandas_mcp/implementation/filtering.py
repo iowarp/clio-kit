@@ -8,6 +8,9 @@ import os
 from typing import Optional, Any, Dict, List
 import traceback
 
+from .data_io import json_safe_records
+from .row_filter import filter_rows
+
 
 def filter_data(
     file_path: str, filter_conditions: Dict[str, Any], output_file: Optional[str] = None
@@ -212,15 +215,23 @@ def filter_data(
 
         filtered_df.to_csv(output_file, index=False)
 
-        # Convert to JSON-serializable format (limit to first 100 rows)
-        filtered_data = filtered_df.head(100).to_dict("records")
+        # C1 lean return (#1325): never send full dataset back into LLM context.
+        # The on-disk write above is the authoritative result; downstream skills
+        # read cleaned data from output_file by path.
+        _preview_n = 5
+        rows_written = final_shape[0]
+        preview = json_safe_records(filtered_df.head(_preview_n).to_dict("records"))
 
         return {
             "success": True,
             "file_path": file_path,
             "output_file": output_file,
+            "rows_total": original_shape[0],
+            "rows_written": rows_written,
+            "columns": list(filtered_df.columns),
+            "preview": preview,
+            "preview_truncated": rows_written > _preview_n,
             "filter_stats": filter_stats,
-            "filtered_data": filtered_data,
             "message": f"Filtered data: {original_shape[0]} -> {final_shape[0]} rows ({filter_percentage:.1f}% filtered)",
         }
 
@@ -237,11 +248,11 @@ def advanced_filter(
     file_path: str, query_string: str, output_file: Optional[str] = None
 ) -> dict:
     """
-    Filter data using pandas query string.
+    Filter data using a query-style condition (see row_filter.filter_rows).
 
     Args:
         file_path: Path to the data file
-        query_string: Pandas query string
+        query_string: Condition such as "age > 30 and salary > 50000"
         output_file: Optional output file path
 
     Returns:
@@ -261,7 +272,7 @@ def advanced_filter(
 
         # Apply query filter
         try:
-            filtered_df = df.query(query_string)
+            filtered_df = filter_rows(df, query_string)
         except Exception as e:
             return {
                 "success": False,

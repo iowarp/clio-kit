@@ -41,6 +41,8 @@ from .capabilities.jarvis_handler import (
     build_pipeline_env,
 )
 from .models._base import _ClosedDocument
+from .step_settings import ADD_STEP, APPEND_PKG, CONFIGURE_PKG, edit_step_settings
+from .step_settings import package_settings
 from .models.artifact_documents import (
     ExecutionArtifactQuery,
     JarvisArtifactDocument,
@@ -356,7 +358,7 @@ load_dotenv()
 # Initialize FastMCP server instance
 mcp: FastMCP = FastMCP(
     "jarvis",
-    version="3.7.7",
+    version="3.7.8",
     instructions=(
         "Manages JARVIS data pipelines for scientific computing. "
         "Create, configure, monitor, and manage data processing pipelines."
@@ -509,7 +511,9 @@ async def create_pipeline_tool(pipeline_id: str) -> dict:
     title="Load Pipeline",
     description="Load an existing Jarvis-CD pipeline environment.",
     annotations={
-        "readOnlyHint": True,
+        # Loading a pipeline imports each step's package and runs its
+        # constructor and hooks, so this is not a read-only call.
+        "readOnlyHint": False,
         "destructiveHint": False,
         "idempotentHint": True,
     },
@@ -525,7 +529,9 @@ async def load_pipeline_tool(pipeline_id: Optional[str] = None) -> dict:
     title="Export Pipeline",
     description="Export a structured snapshot of a Jarvis-CD pipeline.",
     annotations={
-        "readOnlyHint": True,
+        # Loading a pipeline imports each step's package and runs its
+        # constructor and hooks, so this is not a read-only call.
+        "readOnlyHint": False,
         "destructiveHint": False,
         "idempotentHint": True,
     },
@@ -541,7 +547,9 @@ async def export_pipeline_tool(pipeline_id: str, include_yaml: bool = True) -> d
     title="Get Package Config",
     description="Retrieve the configuration of a specific package in a pipeline.",
     annotations={
-        "readOnlyHint": True,
+        # Loading a pipeline imports each step's package and runs its
+        # constructor and hooks, so this is not a read-only call.
+        "readOnlyHint": False,
         "destructiveHint": False,
         "idempotentHint": True,
     },
@@ -578,7 +586,7 @@ async def append_pkg_tool(
         pkg_id=pkg_id,
         do_configure=do_configure,
         target=target,
-        **(extra_args or {}),
+        **package_settings(extra_args, APPEND_PKG),
     )
 
 
@@ -597,7 +605,8 @@ async def configure_pkg_tool(
     pipeline_id: str, pkg_id: str, extra_args: Optional[dict] = None
 ) -> dict:
     """Configure a package in a pipeline with new settings."""
-    return await configure_pkg(pipeline_id, pkg_id, **(extra_args or {}))
+    settings = package_settings(extra_args, CONFIGURE_PKG)
+    return await configure_pkg(pipeline_id, pkg_id, **settings)
 
 
 @mcp.tool(
@@ -901,7 +910,7 @@ async def jarvis_add_step_tool(
         do_configure=True,
         agent_visible_only=True,
         target=target,
-        **(config or {}),
+        **package_settings(config, ADD_STEP),
     )
 
 
@@ -926,17 +935,11 @@ async def jarvis_edit_step_tool(
     operation: Literal["edit", "remove"] = "edit",
 ) -> dict:
     """Edit or remove one pipeline step with explicit conditional arguments."""
+    settings = edit_step_settings(config, operation)
     if operation == "edit":
-        if config is None:
-            raise ToolError("config is required when operation='edit'")
         return await configure_pkg(
-            pipeline_id,
-            step_id,
-            agent_visible_only=True,
-            **config,
+            pipeline_id, step_id, agent_visible_only=True, **settings
         )
-    if config not in (None, {}):
-        raise ToolError("config is not accepted when operation='remove'")
     return await unlink_pkg(pipeline_id, step_id)
 
 
@@ -1554,7 +1557,7 @@ def main() -> None:
             "'all' preserves the full legacy surface."
         ),
     )
-    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8000)
     add_jarvis_root_argument(parser)
     add_spack_command_argument(parser)

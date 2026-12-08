@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "clio-kit"
-version = "2.13.0"
+version = "2.14.0"
 description = "CLIO Kit - A meta-marketplace for scientific MCP servers, skills, plugins, agents, and community contributions"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -97,3 +97,8 @@ only-include = [
     "README.md",
     "pyproject.toml"
 ]
+
+[tool.ruff.lint]
+# ruff 0.16 widened the implicit default rule set; keep the rules the
+# launcher has been checked against (the pre-0.16 defaults).
+select = ["E4", "E7", "E9", "F"]
