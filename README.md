@@ -31,6 +31,7 @@
 <!-- mcp-name: io.github.iowarp/scientific-catalog-mcp -->
 <!-- mcp-name: io.github.iowarp/seismology-mcp -->
 <!-- mcp-name: io.github.iowarp/slicer-mcp -->
+<!-- mcp-name: io.github.iowarp/slicer3d-mcp -->
 <!-- mcp-name: io.github.iowarp/slurm-mcp -->
 <!-- mcp-name: io.github.iowarp/spack-mcp -->
 <!-- mcp-name: io.github.iowarp/spice-mcp -->
@@ -187,7 +188,7 @@ uv tool install --force --reinstall --editable .
 # If uv's executable directory is not on PATH:
 uv tool update-shell
 
-# List all 39 available MCP servers
+# List all 40 available MCP servers
 clio-kit mcp-servers
 
 # Run an individual server
@@ -233,6 +234,7 @@ These are broad workflow plugins. Each combines its MCP servers and skills.
 | `clio-analysis` | Analyze results, create figures and open live 3D views | pandas, plot, paraview |
 | `clio-geoscience` | Work with maps, a 3D globe, terrain, geoprocessing and OGC services, waveforms, ocean data and models, model grids, and NASA Earthdata | geo, geoservices, geoprocess, terrain, seismology, ocean, weather, grids, copernicus, earthdata |
 | `clio-fabrication` | Slice a model for a 3D printer and check its layers | slicer |
+| `clio-imaging` | Open an image volume in 3D Slicer and segment it by hand and by script | slicer3d |
 | `clio-electronics` | Simulate a circuit and plot its waveforms | spice |
 | `clio-home` | Read your home's sensors, control devices and write automations | home-assistant |
 | `clio-chemistry` | Find a compound, build structures, compute energies, spectra and adsorption | pubchem, decimer, ase, avogadro, fdmnes, graspa |
@@ -500,6 +502,7 @@ distinct `not_installed` semantic, while real Spack failures remain errors.
 | **`seismology`** | 2.3.5 | Seismology | Analyze SAC waveforms and archives | `clio-kit mcp-server seismology` |
 | **`scientific-catalog`** | 1.1.7 | Discovery | Operator-owned scientific dataset discovery | `clio-kit mcp-server scientific-catalog` |
 | **`slicer`** | 1.0.0 | 3D Printing | Slice models with the installed PrusaSlicer or OrcaSlicer and view toolpaths layer by layer | `clio-kit mcp-server slicer` |
+| **`slicer3d`** | 1.0.0 | Imaging | 3D Slicer segmentation on a shared scene: a live view for a person, scripts for the agent | `clio-kit mcp-server slicer3d` |
 | **`slurm`** | 3.1.2 | HPC | Job submission and management | `clio-kit mcp-server slurm` |
 | **`spack`** | 3.0.1 | Package Management | Structured package discovery and location, plus relay-backed HPC site preparation and research | `clio-kit mcp-server spack` |
 | **`spice`** | 1.0.0 | Electronics | Simulate circuits with ngspice or LTspice and plot waveforms (runs ltspice-mcp 0.8.0) | `clio-kit mcp-server spice` |

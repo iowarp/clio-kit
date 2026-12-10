@@ -172,7 +172,7 @@ def test_every_committed_server_has_an_agent_runnable_package_coordinate() -> No
     assert list(expected_server_versions) == sorted(expected_server_versions)
     assert set(expected_server_versions) == {project.name for project in all_projects}
     # 2.12.7 relocks every Python server for an opentelemetry-api security fix,
-    # so every server publishes a patch release; slicer 1.0.0 is new, and so are
+    # so every server publishes a patch release; slicer 1.0.0 and slicer3d 1.0.0 are new, and so are
     # the four that run an upstream server as published (earthdata,
     # home-assistant, pdf, spice). The chemistry servers (ase, decimer, fdmnes,
     # graspa, pubchem) and avogadro are new at 1.0.0, and so are ocean, weather,
@@ -211,6 +211,7 @@ def test_every_committed_server_has_an_agent_runnable_package_coordinate() -> No
         "scientific-catalog",
         "seismology",
         "slicer",
+        "slicer3d",
         "slurm",
         "spack",
         "spice",
