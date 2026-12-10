@@ -110,7 +110,15 @@ class Engine:
         except EnvironmentError_ as exc:
             raise EngineError(exc.code, exc.text) from exc
         run = config.state_folder() / "run" / f"{os.getpid()}-{int(time.time())}"
-        run.mkdir(parents=True, exist_ok=True)
+        try:
+            run.mkdir(parents=True, exist_ok=True)
+        except OSError as exc:
+            raise EngineError(
+                "state_not_writable",
+                f"This server cannot write its state folder {config.state_folder()} ({exc}). "
+                "Set SLICER3D_STATE_DIR to a folder it may write; a host that confines "
+                "it grants CLIO_KIT_CACHE_DIR, which is used when that is set.",
+            ) from exc
         record = run / "engine.json"
         token = secrets.token_urlsafe(32)
         environment = {k: v for k, v in os.environ.items() if k != "DISPLAY"}

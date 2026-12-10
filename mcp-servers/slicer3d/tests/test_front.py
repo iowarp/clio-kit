@@ -128,3 +128,12 @@ async def test_an_endpoint_record_off_loopback_is_refused(
         result = await client.call_tool_mcp("run_slicer_script", {"code": "result = 1"})
     assert result.is_error and "[endpoint_not_loopback]" in result.content[0].text
     assert "t" != result.content[0].text  # the token is never what is shown
+
+
+def test_state_goes_where_a_confining_host_lets_it(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv("SLICER3D_STATE_DIR")
+    assert config.state_folder() == tmp_path / "cache" / "slicer3d-state"
+    monkeypatch.delenv("CLIO_KIT_CACHE_DIR")
+    assert config.state_folder().name == "slicer3d"

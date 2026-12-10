@@ -56,9 +56,20 @@ def engine_folder() -> Path:
 
 
 def state_folder() -> Path:
-    """Where scenes, logs and the endpoint record are kept."""
+    """Where scenes, logs and the endpoint record are kept.
+
+    ``SLICER3D_STATE_DIR`` when set. Else, under a host that names its cache
+    folder, a folder beside the engine's: a host that confines this server lets
+    it write there and nowhere else under the home folder. Else clio-kit's own
+    state folder.
+    """
     configured = os.environ.get("SLICER3D_STATE_DIR", "").strip()
-    return Path(configured).expanduser() if configured else _base("state")
+    if configured:
+        return Path(configured).expanduser()
+    granted = os.environ.get("CLIO_KIT_CACHE_DIR", "").strip()
+    if granted:
+        return Path(granted).expanduser() / "slicer3d-state"
+    return _base("state")
 
 
 def endpoint_file() -> Path:

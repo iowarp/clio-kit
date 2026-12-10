@@ -70,6 +70,12 @@ The scene is saved as one `.mrb` file 30 seconds after the last change, when
 volume path and the scene path for the host to replay, so reopening the view
 brings the segments back with their names.
 
+Scenes, engine logs and the endpoint record live in the server's state
+folder: `SLICER3D_STATE_DIR` when set; else `slicer3d-state` under
+`CLIO_KIT_CACHE_DIR` when a host sets that (a host that confines the server
+lets it write there); else clio-kit's state folder for the user. A folder the
+server cannot write is refused as `state_not_writable`.
+
 ## Where the engine runs
 
 The front takes the first of these that applies, and `view_status` says which:
