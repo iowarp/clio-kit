@@ -60,6 +60,10 @@ schema-version = 1
 # slicer 1.0.0 is a new server: it slices STL, 3MF and STEP models with the
 # PrusaSlicer or OrcaSlicer already installed (never downloaded) and shows the
 # toolpaths layer by layer in an MCP Apps view (ui://slicer/layers).
+# slicer3d 1.0.0 is a new server: it runs 3D Slicer's core (trame-slicer) with no
+# window, shows its segmentation page in an MCP Apps view (ui://slicer3d/view),
+# and gives the agent scripts on the same scene a person paints in. The core is
+# installed into its own environment on first use, never with the server.
 # 2.12.7: every Python server relocks opentelemetry-api 1.45.2 (CVE-2026-126360);
 # adios and paraview also relock with adios2 >= 2.13.0.1001 so macOS installs
 # from wheels, and hdf5 keeps metrics under a granted cache directory. 2.12.6 was
@@ -73,7 +77,7 @@ schema-version = 1
 # releases for safer file, host and code handling (#391-#393, #437-#444, #450);
 # servers whose HTTP transport now binds 127.0.0.1 (#439) take one too.
 [mcp-registry-release]
-publish = ["adios", "arxiv", "ase", "avogadro", "chronolog", "compression", "copernicus", "darshan", "decimer", "earthdata", "fdmnes", "geo", "geoprocess", "geoservices", "graspa", "grids", "hdf5", "home-assistant", "jarvis", "lmod", "ndp", "node-hardware", "ocean", "pandas", "parallel-sort", "paraview", "parquet", "pdf", "plot", "pubchem", "scientific-catalog", "seismology", "slicer", "slurm", "spack", "spice", "terrain", "weather", "web"]
+publish = ["adios", "arxiv", "ase", "avogadro", "chronolog", "compression", "copernicus", "darshan", "decimer", "earthdata", "fdmnes", "geo", "geoprocess", "geoservices", "graspa", "grids", "hdf5", "home-assistant", "jarvis", "lmod", "ndp", "node-hardware", "ocean", "pandas", "parallel-sort", "paraview", "parquet", "pdf", "plot", "pubchem", "scientific-catalog", "seismology", "slicer", "slicer3d", "slurm", "spack", "spice", "terrain", "weather", "web"]
 
 # Generated website metadata must not depend on the wall clock. Advance this
 # date intentionally whenever current contract metadata is regenerated.
@@ -126,6 +130,11 @@ servers = ["copernicus", "earthdata", "geo", "geoprocess", "geoservices", "grids
 version = "1.0.0"
 description = "Slice a 3D model for a printer and check it layer by layer before printing."
 servers = ["slicer"]
+
+[bundles.clio-imaging]
+version = "1.0.0"
+description = "Open a CT or other image volume in 3D Slicer and segment it, by hand and by script on one scene."
+servers = ["slicer3d"]
 
 [bundles.clio-electronics]
 version = "1.0.0"
@@ -197,6 +206,7 @@ pubchem = "1.0.0"
 scientific-catalog = "1.1.7"
 seismology = "2.3.5"
 slicer = "1.0.0"
+slicer3d = "1.0.0"
 slurm = "3.1.2"
 spack = "3.0.1"
 spice = "1.0.0"
@@ -233,6 +243,7 @@ paraview = "🧊"
 scientific-catalog = "🗃️"
 seismology = "〰️"
 slicer = "🖨️"
+slicer3d = "🩻"
 spack = "🛠️"
 terrain = "⛰️"
 web = "🌐"
@@ -279,6 +290,9 @@ note = "Needs ParaView 5.13 or later (pvpython) on this machine or on the SSH ho
 [prerequisites.slicer]
 executable-environment = ["SLICER_BIN"]
 note = "Needs PrusaSlicer or OrcaSlicer installed on this machine (on PATH, or SLICER_BIN naming it); it never downloads a slicer."
+
+[prerequisites.slicer3d]
+note = "The first open_view installs 3D Slicer's core (about 1 GB of wheels) into its own environment, on Linux x86_64, Windows x86_64 or macOS arm64. Linux also needs the system's EGL library (libEGL.so.1, package libegl1). A handshake alone is insufficient."
 
 [prerequisites.pdf]
 note = "Needs Node.js 20 or newer (node and npm) on this machine; the first start installs the locked server with npm."

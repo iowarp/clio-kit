@@ -1,0 +1,65 @@
+name: slicer3d acceptance
+
+# The slicer3d server against a real engine and a browser: scenarios XQ1 to XQ12
+# of mcp-servers/slicer3d/acceptance/run.py, with the engine installed as on a
+# clean machine. Linux must pass. Windows and macOS run the same set and report
+# without failing the workflow until they have been qualified.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "mcp-servers/slicer3d/**"
+      - ".github/workflows/slicer3d-acceptance.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: slicer3d-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  acceptance:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-14]
+    defaults:
+      run:
+        working-directory: mcp-servers/slicer3d
+        shell: bash
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Install the renderer library (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1-mesa-dri
+      - name: Install the server and the browser
+        run: |
+          uv sync --frozen
+          npm install --no-save --prefix acceptance playwright@1
+          (cd acceptance && npx playwright install --with-deps chromium)
+      - name: Unit tests
+        run: uv run --frozen pytest tests -q
+      - name: Acceptance XQ1 to XQ12
+        env:
+          PLAYWRIGHT_ROOT: ${{ github.workspace }}/mcp-servers/slicer3d/acceptance
+        run: uv run --frozen python acceptance/run.py --out "$RUNNER_TEMP/slicer3d-acceptance" --size 256 --fresh
+      - name: Keep the report and screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: slicer3d-acceptance-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/slicer3d-acceptance/report.json
+            ${{ runner.temp }}/slicer3d-acceptance/*.png
+            ${{ runner.temp }}/slicer3d-acceptance/state/run/**/engine.err
+          if-no-files-found: warn
