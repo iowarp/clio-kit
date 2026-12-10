@@ -30,7 +30,6 @@ import nrrd
 import numpy as np
 from fastmcp import Client
 from fastmcp.client.transports import StdioTransport
-from fastmcp_tasks.client import call_tool_task
 
 HERE = Path(__file__).resolve().parent
 SERVER = HERE.parent
@@ -242,24 +241,26 @@ class Run:
         return f"ready in {seconds} s with {len(tools)} tools; nothing heavy installed"
 
     async def xq2(self) -> str:
-        """First open_view: the environment as a task, an engine with no window."""
+        """First open_view: the environment with progress, an engine with no window."""
         assert self.client is not None
         started = time.time()
-        task = await call_tool_task(
-            self.client, "open_view", {"path": str(self.block / "block.nrrd")}
-        )
         messages: list[str] = []
-        while True:
-            status = await task.status()
-            if status.status_message and (not messages or messages[-1] != status.status_message):
-                messages.append(status.status_message)
-            if status.status != "working":
-                break
-            await asyncio.sleep(0.5)
-        await task.result()
+
+        async def note(_done: float, _total: float | None, message: str | None) -> None:
+            if message and (not messages or messages[-1] != message):
+                messages.append(message)
+
+        # A plain call that reports progress: a host takes the view and its
+        # service from this call's own result, which a task's receipt is not.
+        first = await self.client.call_tool(
+            "open_view",
+            {"path": str(self.block / "block.nrrd")},
+            progress_handler=note,
+            raise_on_error=False,
+        )
+        check(not first.is_error, f"the first open_view failed: {first.content}")
         seconds = round(time.time() - started, 2)
-        # The task's result is the tool's; ask once more for its metadata, which
-        # shows the volume again without loading it.
+        # Ask once more: it shows the volume again without loading it.
         result = await self.call("open_view", {"path": str(self.block / "block.nrrd")})
         check(not result.is_error, f"open_view failed: {_text(result)}")
         service = (result.meta or {}).get(SERVICE_META) or {}

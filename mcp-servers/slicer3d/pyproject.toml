@@ -10,7 +10,7 @@ authors = [
 ]
 keywords = ["MCP", "3D Slicer", "segmentation", "CT", "volume", "scientific", "imaging"]
 dependencies = [
-    "fastmcp[tasks]>=4.1.2,<5",
+    "fastmcp>=4.1.2,<5",
     "platformdirs>=4.3",
 ]
 

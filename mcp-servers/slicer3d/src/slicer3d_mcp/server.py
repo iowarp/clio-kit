@@ -21,8 +21,6 @@ from fastmcp import Context, FastMCP
 from fastmcp.apps import AppConfig
 from fastmcp.exceptions import ToolError
 from fastmcp.tools import ToolResult
-from fastmcp.utilities.tasks import TaskConfig
-from fastmcp_tasks import TasksExtension
 from mcp.types import ImageContent, TextContent
 from pydantic import Field
 
@@ -64,8 +62,6 @@ mcp: FastMCP = FastMCP(
         "a volume that may not fit."
     ),
 )
-mcp.add_extension(TasksExtension())
-
 _engine = Engine()
 atexit.register(_engine.close)
 
@@ -124,7 +120,6 @@ def _memory_text(found: dict[str, Any], where: str) -> str:
 
 @mcp.tool(
     app=AppConfig(resource_uri=VIEW_URI),
-    task=TaskConfig(mode="optional"),
     annotations={
         "title": "Open a volume in 3D Slicer",
         **_hints(read_only=False, destructive=False, idempotent=True),
