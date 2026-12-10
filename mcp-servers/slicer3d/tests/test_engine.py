@@ -107,6 +107,8 @@ def test_a_capture_leaves_the_view_as_it_was(engine: tuple[Engine, Path, dict]) 
     after = link.command("script", code=read)["result"]
     assert (picture["width"], picture["height"]) == (800, 800)
     assert after == before
+    (width, height), field = after
+    assert abs(field[0] / field[1] - width / height) < 0.02  # the slice follows its view
 
 
 def test_requests_without_the_token_are_refused(

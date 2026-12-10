@@ -46,6 +46,25 @@ class SceneHost:
         self._autosave: Any = None
         self.editor.segmentation_modified.connect(self._modified)
 
+    def _follow_resizes(self) -> None:
+        """Keep each slice's field of view in step with its view's size.
+
+        A page sizes a view through ``update_size``, which resizes the window
+        but raises no resize event with no window on screen, so the slice kept
+        the shape it was fitted to and a narrow view drew it as a strip.
+        """
+        for shown in self.slicer.view_manager.get_slice_views():
+            if getattr(shown, "_clio_follows", False):
+                continue
+            plain = shown.update_size
+
+            def sized(width: Any, height: Any, shown: Any = shown, plain: Any = plain) -> None:
+                plain(width, height)
+                shown._update_slice_size()
+
+            shown.update_size = sized
+            shown._clio_follows = True
+
     # -- change tracking ---------------------------------------------------
 
     def _modified(self, *_: Any) -> None:
@@ -119,6 +138,7 @@ class SceneHost:
             self.scene_dir = Path(scene_dir)
         elif scene:
             self.scene_dir = Path(scene).parent
+        self._follow_resizes()
         self.saved_path = scene
         self.loaded = path
         self.revision += 1
@@ -280,6 +300,7 @@ class SceneHost:
         from vtkmodules.vtkIOImage import vtkPNGWriter
         from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
 
+        self._follow_resizes()
         manager = self.slicer.view_manager
         if view == "3d":
             views = manager.get_threed_views()
