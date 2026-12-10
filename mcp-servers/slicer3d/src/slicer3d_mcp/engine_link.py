@@ -206,7 +206,7 @@ class Engine:
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with _LOOPBACK.open(request, timeout=timeout) as response:
                 return json.loads(response.read())
         except (urllib.error.URLError, OSError, ValueError) as exc:
             if self.process is not None and self.process.poll() is not None:
@@ -240,6 +240,11 @@ class Engine:
         """The scene's status once its revision passes ``since``, or after ``wait``."""
         path = f"/clio/revision?since={since}&wait={wait}"
         return dict(self._request(path, None, wait + 30, tell=False))
+
+
+#: The engine is on this machine's loopback: a proxy named in the environment
+#: (a host that confines the server sets one) must not be asked for it.
+_LOOPBACK = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
 def _detached() -> dict[str, Any]:

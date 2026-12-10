@@ -102,3 +102,14 @@ def test_requests_without_the_token_are_refused(
     with pytest.raises(urllib.error.HTTPError) as caught:
         urllib.request.urlopen(f"http://127.0.0.1:{link.port}/clio/health", timeout=10)
     assert caught.value.code == 401
+
+
+def test_a_proxy_in_the_environment_is_not_asked_for_the_engine(
+    engine: tuple[Engine, Path, dict], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    link, _, _ = engine
+    for name in ("http_proxy", "HTTP_PROXY", "all_proxy", "ALL_PROXY"):
+        monkeypatch.setenv(name, "http://127.0.0.1:9")
+    monkeypatch.delenv("no_proxy", raising=False)
+    monkeypatch.delenv("NO_PROXY", raising=False)
+    assert link.revision(-1, 0)["revision"] >= 0
