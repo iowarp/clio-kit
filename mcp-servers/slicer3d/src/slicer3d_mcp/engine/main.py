@@ -111,7 +111,9 @@ def main(argv: list[str] | None = None) -> int:
             elif op == "save":
                 result = {"path": host.save()}
             elif op == "capture":
-                result = host.capture(body.get("view", "3d"))
+                picture = host.capture_begin(body.get("view", "3d"))
+                await asyncio.sleep(0.25)  # the slice redraws on the loop's next turn
+                result = host.capture_end(picture)
             elif op == "probe":
                 result = host.probe(body["path"])
             elif op == "status":

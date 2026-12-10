@@ -49,9 +49,9 @@ class SceneHost:
     def _follow_resizes(self) -> None:
         """Keep each slice's field of view in step with its view's size.
 
-        A page sizes a view through ``update_size``, which resizes the window
-        but raises no resize event with no window on screen, so the slice kept
-        the shape it was fitted to and a narrow view drew it as a strip.
+        A page sizes a view through ``update_size``. With no window on screen
+        that raises no resize event, so the slice kept drawing at its old size
+        and a resized view showed it in one corner.
         """
         for shown in self.slicer.view_manager.get_slice_views():
             if getattr(shown, "_clio_follows", False):
@@ -60,7 +60,8 @@ class SceneHost:
 
             def sized(width: Any, height: Any, shown: Any = shown, plain: Any = plain) -> None:
                 plain(width, height)
-                shown._update_slice_size()
+                shown._logic.ResizeSliceNode(int(width), int(height))
+                shown._view_node.Modified()
 
             shown.update_size = sized
             shown._clio_follows = True
@@ -293,13 +294,15 @@ class SceneHost:
         origin = [sign[row] * matrix.GetElement(row, 3) + 0.0 for row in range(3)]
         return directions, origin
 
-    def capture(self, view: str) -> dict[str, Any]:
-        """A PNG of one view as it is now."""
+    def capture_begin(self, view: str) -> dict[str, Any]:
+        """Get one view ready to be pictured; ``capture_end`` takes the picture.
+
+        A view no page has sized, or a narrow one, is drawn large enough to read.
+        The slice redraws on the loop's next turn, so the caller waits between
+        the two calls.
+        """
         if view not in VIEWS:
             raise SceneError("no_such_view", f"The views are {', '.join(VIEWS)}; not {view!r}.")
-        from vtkmodules.vtkIOImage import vtkPNGWriter
-        from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
-
         self._follow_resizes()
         manager = self.slicer.view_manager
         if view == "3d":
@@ -309,19 +312,29 @@ class SceneHost:
         if not views:
             raise SceneError("view_not_shown", f"The {view} view is not in the current layout.")
         shown = views[0]
+        state: dict[str, Any] = {"view": view, "shown": shown, "before": None, "framing": None}
         before = tuple(shown.render_window().GetSize())
-        small = min(before) < 300
-        framing = None
-        if small:
-            # No page has sized this view, or a narrow one has: draw a copy large
-            # enough to read, then put the view back as the person had it.
+        if min(before) < 400:
             node = getattr(shown, "_view_node", None)
+            state["before"] = before
             if view != "3d" and node is not None:
-                framing = (node, tuple(node.GetFieldOfView()), node.GetSliceOffset())
+                state["framing"] = (node, tuple(node.GetFieldOfView()), node.GetSliceOffset())
             shown.update_size(800, 800)
-            shown.fit_view_to_content()
-            if framing:
-                framing[0].SetSliceOffset(framing[2])
+            if state["framing"]:
+                # Fitted to the size asked for: the window takes it at its next render.
+                shown._logic.FitSliceToBackground(800, 800)
+                state["framing"][0].SetSliceOffset(state["framing"][2])
+            else:
+                shown.fit_view_to_content()
+        shown.render()
+        return state
+
+    def capture_end(self, state: dict[str, Any]) -> dict[str, Any]:
+        """A PNG of the view ``capture_begin`` prepared, then the view as it was."""
+        from vtkmodules.vtkIOImage import vtkPNGWriter
+        from vtkmodules.vtkRenderingCore import vtkWindowToImageFilter
+
+        shown = state["shown"]
         shown.render()
         grab = vtkWindowToImageFilter()
         grab.SetInput(shown.render_window())
@@ -333,14 +346,15 @@ class SceneHost:
         writer.Write()
         data = bytes(memoryview(writer.GetResult()))
         width, height = shown.render_window().GetSize()
-        if small:
-            shown.update_size(*before)
-            if framing:
-                framing[0].SetFieldOfView(*framing[1])
-                framing[0].SetSliceOffset(framing[2])
+        if state["before"]:
+            shown.update_size(*state["before"])
+            if state["framing"]:
+                node, field, offset = state["framing"]
+                node.SetFieldOfView(*field)
+                node.SetSliceOffset(offset)
             shown.render()
         return {
-            "view": view,
+            "view": state["view"],
             "png": base64.b64encode(data).decode("ascii"),
             "width": width,
             "height": height,
