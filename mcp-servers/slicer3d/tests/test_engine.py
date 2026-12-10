@@ -92,6 +92,23 @@ def test_the_label_volume_equals_the_mask(engine: tuple[Engine, Path, dict]) -> 
     assert json.loads(header["segments"]) == {"1": "void"}
 
 
+def test_a_capture_leaves_the_view_as_it_was(engine: tuple[Engine, Path, dict]) -> None:
+    link, _folder, _truth = engine
+    probe = (
+        "view = [v for v in app.view_manager.get_slice_views()"
+        " if v.get_orientation().lower() == 'axial'][0]\n"
+        "view.update_size(137, 700)\n"
+        "node = view._view_node\n"
+        "result = [list(view.render_window().GetSize()), list(node.GetFieldOfView())]"
+    )
+    read = probe.replace("view.update_size(137, 700)\n", "")
+    before = link.command("script", code=probe)["result"]
+    picture = link.command("capture", view="axial")
+    after = link.command("script", code=read)["result"]
+    assert (picture["width"], picture["height"]) == (800, 800)
+    assert after == before
+
+
 def test_requests_without_the_token_are_refused(
     engine: tuple[Engine, Path, dict],
 ) -> None:

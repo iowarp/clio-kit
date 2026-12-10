@@ -288,9 +288,19 @@ class SceneHost:
         if not views:
             raise SceneError("view_not_shown", f"The {view} view is not in the current layout.")
         shown = views[0]
-        if tuple(shown.render_window().GetSize()) <= (300, 300):
-            # No page has sized this view yet; draw it large enough to read.
+        before = tuple(shown.render_window().GetSize())
+        small = min(before) < 300
+        framing = None
+        if small:
+            # No page has sized this view, or a narrow one has: draw a copy large
+            # enough to read, then put the view back as the person had it.
+            node = getattr(shown, "_view_node", None)
+            if view != "3d" and node is not None:
+                framing = (node, tuple(node.GetFieldOfView()), node.GetSliceOffset())
             shown.update_size(800, 800)
+            shown.fit_view_to_content()
+            if framing:
+                framing[0].SetSliceOffset(framing[2])
         shown.render()
         grab = vtkWindowToImageFilter()
         grab.SetInput(shown.render_window())
@@ -302,6 +312,12 @@ class SceneHost:
         writer.Write()
         data = bytes(memoryview(writer.GetResult()))
         width, height = shown.render_window().GetSize()
+        if small:
+            shown.update_size(*before)
+            if framing:
+                framing[0].SetFieldOfView(*framing[1])
+                framing[0].SetSliceOffset(framing[2])
+            shown.render()
         return {
             "view": view,
             "png": base64.b64encode(data).decode("ascii"),
