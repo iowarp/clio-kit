@@ -68,6 +68,15 @@ them. Each entry below names the setting that restores the old behaviour.
   takes lxml-html-clean 0.4.7 and copernicus takes semver 3.2.1. PyTables has
   no fixed release for its HDF5 attribute unpickling (CVE-2026-134019); pandas
   only writes HDF5, so its audit lists that advisory as reviewed.
+- **paraview 3.3.20, terminal open failures report to the host as stopped**:
+  when the view could not open for good (no ParaView service from the host, an
+  unparseable service URL, a tool error from `open_view`, or a failed
+  `ui/initialize`), it only showed the reason in its own banner and never sent
+  `ui/update-model-context`, leaving the host header on Drawing and the model
+  context without the failure reason. Every terminal open failure now stops any
+  pending load or retry, hides the frame, and reports `link_state: "stopped"`
+  with `drawn: false` and the same English words (preserving the app's own
+  error text when present) so the header, banner and model context agree.
 - **paraview 3.3.19, a view's banner is one bar at every width and in every
   language**: while ParaView was rejoining, the "Stop reconnecting" button
   hung below the banner and over the stage's top-left corner. The button was
