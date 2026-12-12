@@ -320,6 +320,7 @@ class Attacher(NodeReporting):
                         "relaunch_stopped",
                         "Starting ParaView's node half again was stopped. The scenes "
                         "are saved: open_view(scene=...) starts it and opens one again.",
+                        reason={"kind": "relaunch_stopped"},
                     )
                     return
                 relaunch["tries"] = int(relaunch.get("tries") or 0) + 1
@@ -365,6 +366,11 @@ class Attacher(NodeReporting):
                                 "to have ended (its job finished, say). The scenes are "
                                 "saved; open_view on a running pvserver opens them "
                                 "again. " + exc.message,
+                                reason={
+                                    "kind": "pvserver_quiet",
+                                    "pvserver": self.settings.pvserver,
+                                    "seconds": round(quiet),
+                                },
                             )
                             return
                     else:
@@ -410,6 +416,7 @@ class Attacher(NodeReporting):
                     "pvserver_lost",
                     f"{said} ParaView joined it again and lost it once more, so it "
                     f"has ended. {exc.message}",
+                    reason={"kind": "pvserver_closed_again"},
                 ) from exc
             raise
         finally:

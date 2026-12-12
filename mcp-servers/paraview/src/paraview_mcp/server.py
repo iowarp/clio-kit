@@ -77,7 +77,7 @@ VIEW_STATE = [
 
 mcp: FastMCP = FastMCP(
     "paraview",
-    version="3.3.15",  # keep equal to mcp-server-versions.toml and SERVER_VERSION
+    version="3.3.16",  # keep equal to mcp-server-versions.toml and SERVER_VERSION
     instructions=(
         "Open, look at and measure 3D scientific data in ParaView, on this machine "
         "or on another one over SSH, and show it to the person in a live view. "
@@ -614,7 +614,8 @@ def view_status(
     """For the live view: whether the ParaView behind it still runs, and if it went,
     why. A view whose page cannot reach ParaView asks this, so it shows the reason
     instead of drawing nothing. A node half that went while its pvserver runs is
-    started again with its scenes; this says each try."""
+    started again with its scenes; this says each try. Its text is for the agent;
+    its reason (a kind and its facts) is what the view words for the person."""
     key = _scene_keys.get(scene or "", _current)
     if key in _attachers:
         status = _attachers[key].status(scene)
@@ -641,14 +642,17 @@ def _connector_moved(shown: str | None) -> dict[str, Any] | None:
     was = f"the pvserver at {shown}" if shown else "no pvserver"
     if now:
         change = f"now names the pvserver at {now}, not {was} this view showed"
+        reason = {"kind": "connector_moved", "pvserver": now}
     else:
         change = f"no longer names a pvserver (its value was cleared; it named {was})"
+        reason = {"kind": "connector_cleared"}
     return {
         "state": "lost",
         "code": "connector_changed",
         "text": f"The paraview connector {change}, so ParaView for this view was "
         "closed with that change and this view has ended. The scenes are saved: "
         "open_view on a running pvserver opens them again.",
+        "reason": reason,
     }
 
 

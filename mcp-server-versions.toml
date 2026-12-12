@@ -63,6 +63,8 @@ schema-version = 1
 # shows the whole dataset; a camera the person or the agent placed stays.
 # 3.3.15 joins a pvserver again when the path to it drops (a relay forward
 # rebuilt) instead of stopping its views, and ends them once it refuses.
+# 3.3.16 keeps the last picture under a rejoin with no "Connection closed" over it,
+# and an ended view tells the person its reason in plain words.
 # slicer 1.0.0 is a new server: it slices STL, 3MF and STEP models with the
 # PrusaSlicer or OrcaSlicer already installed (never downloaded) and shows the
 # toolpaths layer by layer in an MCP Apps view (ui://slicer/layers).
@@ -195,7 +197,7 @@ node-hardware = "2.3.4"
 ocean = "1.0.0"
 pandas = "2.4.2"
 parallel-sort = "2.3.4"
-paraview = "3.3.15"
+paraview = "3.3.16"
 parquet = "2.3.2"
 pdf = "1.0.0"
 plot = "2.2.9"

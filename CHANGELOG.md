@@ -68,6 +68,19 @@ them. Each entry below names the setting that restores the old behaviour.
   takes lxml-html-clean 0.4.7 and copernicus takes semver 3.2.1. PyTables has
   no fixed release for its HDF5 attribute unpickling (CVE-2026-134019); pandas
   only writes HDF5, so its audit lists that advisory as reviewed.
+- **paraview 3.3.16, a rejoin keeps its picture and an end says why in plain
+  words**: while the banner read "Reconnecting… (try 1)", a large "Connection
+  closed" stood over the scene. When the view's status line appeared, it
+  shortened the stage, so the page that had lost its pvserver loaded one last
+  frame at the new size. It reported that frame as a new picture, and the view
+  dropped the last picture it kept, uncovering trame's own notice. A page whose
+  link or pvserver went now reports no more pictures and hides trame's notice,
+  and the view takes that page out of the stage behind the kept picture until
+  a rejoined page draws. An ended view showed the person the agent's guidance
+  (open_view, the serve's status, guesses at the cause). view_status now gives
+  a reason with its facts, and the page words it in the person's language
+  ("The pvserver at … has accepted no connection for 138 s, so it seems to
+  have ended."); the agent's full text still goes to the host.
 - **paraview 3.3.15, a view follows its pvserver, not the run beside it**: in
   the Wing take, every ParaView tab read "Stopped — Reconnecting" while the
   pvserver job still ran. Relay retired its idle fleet connection, which cut
