@@ -166,8 +166,8 @@ class CommandRoutes:
         return self._json({"ok": True, "known": True, "ended": job.answer is not None})
 
     async def _execute(self, body: dict[str, Any]) -> Any:
-        # Until its work starts, a command comes first: the follow and the catch-up
-        # skip their turns, so each of the command's awaits returns at once rather
+        # Until its work starts, a command comes first: the follow skips its
+        # turns, so each of the command's awaits returns at once rather
         # than after a step's round trips to a pvserver over a slow link.
         self.waiting += 1
         counted = True
@@ -312,8 +312,8 @@ class CommandRoutes:
         the data on a joined pvserver a check is several round trips over what may
         be a slow link, and the follow checks anyway: the call says what the follow
         last read, and when. Checking there too, a watch polling every second kept
-        the loop busy outside the turns, and every view's follow and catch-up but
-        one waited for good."""
+        the loop busy outside the turns, and every view's follow but one waited for
+        good."""
         return not self._remote_data()
 
     async def _run_engine(self, name: str, args: dict[str, Any], by: str) -> Any:

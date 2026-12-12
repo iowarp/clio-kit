@@ -68,6 +68,19 @@ them. Each entry below names the setting that restores the old behaviour.
   takes lxml-html-clean 0.4.7 and copernicus takes semver 3.2.1. PyTables has
   no fixed release for its HDF5 attribute unpickling (CVE-2026-134019); pandas
   only writes HDF5, so its audit lists that advisory as reviewed.
+- **paraview 3.3.18, a live view lands on the latest step at once and keeps
+  its picture in place**: a view opened, reopened or rejoined on a growing source
+  first replayed the run from step 1 at about 10 steps a second, so on a long
+  series the person watched old steps for minutes. The replay was a
+  presentation feature (show the run's history when a view first connects); it
+  filled no cache and nothing depended on it. It is removed: the view goes
+  straight to the latest step and follows from there, and earlier steps stay
+  reachable through the time controls. While ParaView was rejoining, the kept
+  picture sat lower than the live one, with a dark band at its side: the
+  banner pushed the stage down, and the copy held only ParaView's canvas, not
+  the page around it. The bridge now keeps a copy of the whole page, and while
+  a picture is kept the banner lies over it, so the picture stays where the
+  live one was.
 - **paraview 3.3.17, a view whose path is down shows only its banner and
   picture**: while ParaView's node half was being started again, the page showed
   the host's own error under the banner ("proxy error: Cannot connect to host

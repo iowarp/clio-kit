@@ -1,6 +1,6 @@
 """The node half's views: one trame app, render view and port per open scene.
 
-A view follows its own scene: its variable, its time step, its catch-up and how it
+A view follows its own scene: its variable, its time step and how it
 is drawn. Opening another scene (another dataset, or another variable of the same
 one) starts a view beside the open ones rather than replacing what they show. The
 first app, the front's, takes every command and hands it to its scene's app.

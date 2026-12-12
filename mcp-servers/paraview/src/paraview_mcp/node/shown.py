@@ -67,7 +67,6 @@ class SceneShown:
     checked_at: float
     _disk_seen: dict[str, Any]
     _growth: dict[str, Any]
-    _replay: int | None
 
     # Provided by the engine.
     def timesteps(self) -> list[float]:
@@ -97,7 +96,6 @@ class SceneShown:
                 latest_time=steps[-1],
                 newer_steps=len(steps) - 1 - index,
                 follow_latest=bool(scene["time"].get("follow_latest", True)),
-                catching_up=self._replay is not None,
             )
         growing = bool((scene.get("dataset") or {}).get("growing"))
         files = []

@@ -26,6 +26,11 @@
   #kept { position: absolute; inset: 0; overflow: hidden; }
   #kept[hidden] { display: none; }
   #kept img { position: absolute; }
+  /* A kept picture stays where the live page showed it: the status line lies over
+     its top (the page's own bar there) rather than pushing it down. */
+  body.keeping { position: relative; }
+  body.keeping #status { position: absolute; top: 0; left: 0; right: 0; z-index: 1;
+    background: var(--color-background-primary); }
 </style>
 </head>
 <body>
@@ -64,10 +69,10 @@
   let pictureForFront = '';
   function keepPicture(data) {
     if (typeof data.url !== 'string' || !data.url.startsWith('data:image/')) return;
-    // Placed as it was in the page, at its own size: a status line above the frame
-    // may shorten the space, which crops the picture rather than stretching it. One
-    // the front kept for a view loaded again comes without its place and fills the
-    // stage, fitted.
+    // The bridge's copy is of its whole page, the picture where the page showed it;
+    // laid at the stage's corner at its own size, it sits where the live one was (a
+    // smaller stage crops it rather than stretching it). One the front kept for a
+    // view loaded again comes without its size and fills the stage, fitted.
     const placed = Number.isFinite(data.width) && Number.isFinite(data.height);
     const place = (value, whole) => (Number.isFinite(value) ? Math.round(value) + 'px' : placed ? '0' : whole);
     keptImage.src = data.url;
@@ -79,6 +84,7 @@
     kept.style.background = typeof data.background === 'string' ? data.background : '';
     keptPicture = true;
     kept.hidden = false;
+    document.body.classList.add('keeping');
     // The page it came from has lost its link or its pvserver and draws nothing
     // more: it goes out of the stage, so nothing it shows (trame's own notice) sits
     // beside the picture, and a reload brings it back once ParaView is there.
@@ -87,6 +93,7 @@
   function dropKeptPicture() {
     keptPicture = false;
     kept.hidden = true;
+    document.body.classList.remove('keeping');
     keptImage.removeAttribute('src');
   }
   function pictureShown() { return drawn || keptPicture; }
@@ -642,8 +649,7 @@
     }
     if (t.steps > 1) {
       let line = 'Time step ' + (t.index + 1) + ' of ' + t.steps + ' (time ' + t.time + ')';
-      if (t.catching_up) line += ', catching up from the first step, then following the latest step.';
-      else if (t.follow_latest) line += ', following the latest step.';
+      if (t.follow_latest) line += ', following the latest step.';
       else line += ', parked by the person; ' + t.newer_steps + ' newer step(s) exist, latest time ' + t.latest_time + '.';
       parts.push(line);
     }
@@ -711,7 +717,6 @@
       newer_steps: t.newer_steps || 0,
       rows: t.chart ? (t.rows || 0) : null,
       follow_latest: t.follow_latest !== false,
-      catching_up: !!t.catching_up,
       growing: !!state.growing,
       selection: state.selection,
       representation: state.representation,
@@ -841,7 +846,7 @@
   setLocale(navigator.language);
   showStatus(() => words.opening);
   request('ui/initialize', {
-    appInfo: { name: 'paraview-view', version: '3.3.17' },
+    appInfo: { name: 'paraview-view', version: '3.3.18' },
     appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
     protocolVersion: PROTOCOL,
   }).then((result) => {
