@@ -159,6 +159,7 @@ class NodeApp(CommandRoutes, GrowthWork):
             "clio_set_mode": self._ui_set_mode,
             "clio_pick": self._ui_pick,
             "clio_redraw": self._ui_redraw,
+            "clio_shape": self._ui_shape,
             "clio_drawn": self._ui_drawn,
             "clio_scene_loaded": self._ui_scene_loaded,
         }.items():
@@ -573,11 +574,12 @@ class NodeApp(CommandRoutes, GrowthWork):
         if self.lost:
             return
         if self.view is not None and self.server.state.viewMode == "remote":
+            try:
+                w, h = int(width), int(height)
+            except (TypeError, ValueError):
+                w = h = 0
+            self._page_shape(w, h)
             if fresh:
-                try:
-                    w, h = int(width), int(height)
-                except (TypeError, ValueError):
-                    w = h = 0
                 fresh_stream(self.server, self.engine.view, w, h)
                 # A page with no picture at this size (a resize) draws before any
                 # view's background work runs again.
@@ -585,6 +587,31 @@ class NodeApp(CommandRoutes, GrowthWork):
             # The picture alone: the geometry is the browser's to draw, and sending
             # it is the slow part over a slow link.
             self.view.update_image()
+
+    def _ui_shape(self, width: Any = 0, height: Any = 0) -> None:
+        """A page that draws the view in the browser has this size."""
+        if self.lost or self.view is None or self.server.state.viewMode == "remote":
+            return
+        try:
+            w, h = int(width), int(height)
+        except (TypeError, ValueError):
+            return
+        if self._page_shape(w, h):
+            self.view.push_camera()
+
+    def _page_shape(self, width: int, height: int) -> bool:
+        """Fit a camera that follows the data again for a page of another shape
+        (``CameraCommands.page_shape``). Returns whether the camera moved."""
+        if self.engine.scene is None:
+            return False
+        try:
+            moved = self.engine.page_shape(width, height)
+        except Exception as exc:  # noqa: BLE001 - the picture still goes out
+            print(f"fitting the camera to the page: {exc}", flush=True)
+            return False
+        if moved:
+            self.server.state.clio_bridge = self.bridge()
+        return moved
 
     def _ui_drawn(self, size: str = "", count: Any = 1) -> None:
         self.shared.page_drawn(self)

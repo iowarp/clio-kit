@@ -151,6 +151,10 @@ class Engine(
         #: to, and whether the last followed step fitted it again (camera.py).
         self._framed: tuple[str, list[float]] | None = None
         self.reframed = False
+        #: The size of the page that last showed the view, and the shape the camera
+        #: was last fitted for (camera.py).
+        self.page_size: tuple[int, int] | None = None
+        self._fit_shape: float | None = None
 
     # -- dispatch --------------------------------------------------------
     def run(self, name: str, args: dict[str, Any], by: str = "agent") -> dict[str, Any]:

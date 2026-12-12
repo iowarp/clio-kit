@@ -68,6 +68,15 @@ them. Each entry below names the setting that restores the old behaviour.
   takes lxml-html-clean 0.4.7 and copernicus takes semver 3.2.1. PyTables has
   no fixed release for its HDF5 attribute unpickling (CVE-2026-134019); pandas
   only writes HDF5, so its audit lists that advisory as reviewed.
+- **paraview 3.3.14, a narrow view shows the whole dataset**: at 360 px a
+  square field was cut off on the right, while at 492 px it fit. ParaView fits
+  a camera for the view's width and height at the time of the fit; the fit was
+  made at a wide size and nothing fitted it again when a narrower page showed
+  the view, so the picture kept the wide fit's height and lost its sides.
+  Automatic fits are now made at the size of the page that shows the view, and
+  a page of another shape fits a camera nobody placed again, in both remote
+  and browser rendering. A camera the person turned or the agent placed stays
+  as it was.
 - **paraview 3.3.13, a view draws at any panel width**: in the Wing take, a
   view on a live pvserver showed "Nothing drawn" in a 492 px panel and drew
   only once widened. A page's picture waited until no view's follow asked for

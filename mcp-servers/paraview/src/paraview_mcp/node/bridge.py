@@ -125,6 +125,7 @@ BRIDGE_JS = r"""
     var tries = 0;
     var asking = false;
     var wanted = false;
+    var toldShape = '';
     function boxSize() {
       var box = document.querySelector('.clio-view');
       var r = box ? box.getBoundingClientRect() : null;
@@ -147,7 +148,16 @@ BRIDGE_JS = r"""
       clearTimeout(again);
       var size = boxSize();
       if (size[0] < 10 || size[1] < 10 || document.hidden) return;
-      if (trame.state.get && trame.state.get('viewMode') !== 'remote') return;
+      if (trame.state.get && trame.state.get('viewMode') !== 'remote') {
+        // The browser draws with the node's camera, fitted for the shape the node
+        // knows: say this page's, once per size.
+        var key = size[0] + 'x' + size[1];
+        if (key !== toldShape) {
+          toldShape = key;
+          trame.trigger('clio_shape', [size[0], size[1]]);
+        }
+        return;
+      }
       if (trame.state.get && trame.state.get('clio_lost')) return;
       asking = true;
       Promise.resolve()

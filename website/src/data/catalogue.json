@@ -2593,7 +2593,7 @@
       "description": "See and measure 3D scientific data in ParaView, on this machine or over SSH, in a live view.",
       "publisher": "clio-kit",
       "origin": "Maintained",
-      "version": "3.3.13",
+      "version": "3.3.14",
       "category": "Analysis & visualization",
       "source": "https://github.com/iowarp/clio-kit",
       "path": "mcp-servers/paraview",

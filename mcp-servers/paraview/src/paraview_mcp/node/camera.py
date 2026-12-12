@@ -25,6 +25,11 @@ DIRECTIONS = {
 #: the camera is fitted to it again.
 REFRAME_SHARE = 0.02
 
+#: How far the shape (width over height) of the page that shows a view may differ
+#: from the shape the camera was last fitted for, as a share, before a camera that
+#: follows the data is fitted again.
+SHAPE_SHARE = 0.02
+
 #: Coordinates beyond this size are not data but garbage (uninitialised memory,
 #: VTK's empty box at 1e299).
 LARGEST = 1e30
@@ -137,6 +142,11 @@ class CameraCommands:
     Fits count only boxes that are real data (finite, of a sane size, minimum at
     most maximum), so an object with broken cells cannot blank the view, and a
     camera that cannot draw is never kept: the last good camera comes back.
+
+    ParaView fits a camera for the view's own width and height, so a fit is made
+    at the size of the page that last showed the view (``page_shape``), and a
+    camera nobody placed is fitted again when a page of another shape shows it: a
+    fit made for a wide page cut a square field's sides off in a narrow one.
     """
 
     view: Any
@@ -148,6 +158,10 @@ class CameraCommands:
     _framed: tuple[str, list[float]] | None
     #: Whether the last followed step fitted the camera again.
     reframed: bool
+    #: The width and height of the page that last showed the view, if one did.
+    page_size: tuple[int, int] | None
+    #: The shape (width over height) the camera was last fitted for.
+    _fit_shape: float | None
     #: Whether the scene is a table's chart, which has no camera.
     charting: Callable[[], bool]
 
@@ -200,11 +214,49 @@ class CameraCommands:
         if before is None:
             before = self.read_camera()
         bounds = self.shown_bounds()
+        self._page_sized()
         if bounds is not None:
             self.view.ResetCamera(*bounds)
         elif not self.shown_points():
             self.view.ResetCamera(False)
         self.keep_camera_sane(before)
+        self._fit_shape = self._view_shape()
+
+    def _page_sized(self) -> None:
+        """Give the view the size of the page that last showed it, so the next fit
+        frames the data for that page's width and height."""
+        size = self.page_size
+        if size is None:
+            return
+        if [int(v) for v in self.view.ViewSize] != list(size):
+            self.view.ViewSize = list(size)
+
+    def _view_shape(self) -> float | None:
+        try:
+            width, height = (int(v) for v in self.view.ViewSize)
+        except (TypeError, ValueError):
+            return None
+        return width / height if width > 0 and height > 0 else None
+
+    def page_shape(self, width: int, height: int) -> bool:
+        """Note the size of a page that shows the view. A camera that follows the
+        data (nobody placed it) and was last fitted for another shape is fitted
+        again for this one; a camera the person or the agent placed stays.
+        Returns whether the camera moved."""
+        if width < 10 or height < 10:
+            return False
+        self.page_size = (int(width), int(height))
+        if self.scene is None or self.charting() or self.camera_held():
+            return False
+        fitted = self._fit_shape
+        if fitted is not None and abs(width / height / fitted - 1) <= SHAPE_SHARE:
+            return False
+        self.fit_view()
+        # The saved camera is the one shown, so a page that reports it back (a
+        # pick) is not taken for the person moving it.
+        self.scene["camera"] = self.read_camera()
+        manifest.write(self.root, self.scene)
+        return True
 
     def shown_points(self) -> bool:
         """Whether a visible object has points, real box or not."""
@@ -235,6 +287,7 @@ class CameraCommands:
         self.apply_camera(HOME_CAMERA)
         bounds = self.shown_bounds()
         if bounds is not None:
+            self._page_sized()
             self.view.ResetCamera(*bounds)
         if not sane_camera(self.read_camera()):
             self.apply_camera(HOME_CAMERA)
@@ -462,6 +515,7 @@ class CameraCommands:
                     f"(its box is {bounds}); its data may be empty or broken.",
                 )
             before = self.read_camera()
+            self._page_sized()
             self.view.ResetCamera(*bounds)
             self.keep_camera_sane(before)
             self.hold_camera(True)
