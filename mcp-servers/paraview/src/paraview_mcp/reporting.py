@@ -56,11 +56,7 @@ class NodeReporting(NodePreparing):
             link = self.link
             if link is None:
                 if self.ended is not None:
-                    return {
-                        "state": "lost",
-                        "code": self.ended.code,
-                        "text": self.ended.message,
-                    }
+                    return _lost(self.ended)
                 if self.had_link:
                     return {
                         "state": "lost",
@@ -68,6 +64,7 @@ class NodeReporting(NodePreparing):
                         "text": "ParaView's node half went and was not started again "
                         "(its pvserver has likely ended with its job). The scenes are "
                         "saved: open_view on a running pvserver opens them again.",
+                        "reason": {"kind": "node_stopped"},
                     }
                 return {"state": "closed", "text": "No ParaView node half is open."}
             try:
@@ -81,12 +78,13 @@ class NodeReporting(NodePreparing):
                     )
                     if self._relaunchable():
                         return self._relaunching(self._kick(gone.message, rejoin=True))
-                    return {"state": "lost", "code": gone.code, "text": gone.message}
+                    return _lost(gone)
                 if scene and scene in self.reopen:
                     return {
                         "state": "lost",
                         "code": "view_moved",
                         "text": self.reopen[scene],
+                        "reason": {"kind": "view_moved"},
                     }
                 return {"state": "running", "text": "ParaView answers."}
             except LinkError as exc:
@@ -106,7 +104,7 @@ class NodeReporting(NodePreparing):
             if gone.code in _RELAUNCHED and self._relaunchable():
                 rejoin = gone.code == "pvserver_lost"
                 return self._relaunching(self._kick(gone.message, rejoin=rejoin))
-            return {"state": "lost", "code": gone.code, "text": gone.message}
+            return _lost(gone)
         finally:
             self.lock.release()
 
@@ -215,9 +213,29 @@ class NodeReporting(NodePreparing):
             )
         if relaunch.get("last"):
             text += f" Last: {relaunch['last']}"
+        # The person sees what is under way and the try, not the agent's detail.
+        kind = (
+            "waiting_link"
+            if relaunch.get("waiting_link")
+            else "rejoining"
+            if relaunch.get("rejoin")
+            else "restarting"
+        )
         return {
             "state": "relaunching",
             "tries": tries,
             "since": relaunch.get("since"),
             "text": text,
+            "reason": {"kind": kind, "tries": tries},
         }
+
+
+def _lost(exc: ParaViewError) -> dict[str, Any]:
+    """The status of a view that ended with ``exc``: its message for the agent, and
+    its reason for the person (a plain end when it gave none)."""
+    return {
+        "state": "lost",
+        "code": exc.code,
+        "text": exc.message,
+        "reason": exc.reason or {"kind": "stopped"},
+    }

@@ -73,6 +73,10 @@
     kept.style.background = typeof data.background === 'string' ? data.background : '';
     keptPicture = true;
     kept.hidden = false;
+    // The page it came from has lost its link or its pvserver and draws nothing
+    // more: it goes out of the stage, so nothing it shows (trame's own notice) sits
+    // beside the picture, and a reload brings it back once ParaView is there.
+    frame.hidden = true;
   }
   function dropKeptPicture() {
     keptPicture = false;
@@ -101,6 +105,24 @@
       stillTrying: ' Still trying.',
       keptBelow: ' The last picture stays below and no longer changes.',
       keptAlt: 'The last picture ParaView drew',
+      reason_pvserver_quiet: 'The pvserver at {pvserver} has accepted no connection for {seconds} s, so it seems to '
+        + 'have ended.',
+      reason_pvserver_quiet_here: 'The pvserver has accepted no connection for {seconds} s, so it seems to have ended.',
+      reason_pvserver_closed_again: 'The pvserver closed the connection again right after ParaView rejoined it, so it '
+        + 'seems to have ended.',
+      reason_pvserver_closed: 'The pvserver closed its connection, so this view has stopped.',
+      reason_node_stopped: 'ParaView stopped, so this view has stopped.',
+      reason_relaunch_stopped: 'Reconnecting was stopped.',
+      reason_view_moved: 'ParaView started again, but this view did not come back here.',
+      reason_connector_moved: 'The ParaView connection setting now names another pvserver ({pvserver}), so this '
+        + 'view has ended.',
+      reason_connector_cleared: 'The ParaView connection setting no longer names a pvserver, so this view has ended.',
+      reason_stopped: 'ParaView has stopped, so this view has ended.',
+      reason_rejoining: 'the connection to the pvserver closed; joining it again',
+      reason_restarting: 'ParaView stopped; starting it again',
+      reason_waiting_link: 'waiting for the link to the pvserver to come back',
+      reasonTry: ' (try {tries})',
+      sentenceEnd: '.',
       statusFailed: 'This view could not ask whether ParaView still runs, so it cannot say why it shows no '
         + 'live picture; it keeps asking. The host said: ',
     },
@@ -121,6 +143,26 @@
       stillTrying: ' Seguimos intentándolo.',
       keptBelow: ' La última imagen queda debajo y ya no cambia.',
       keptAlt: 'La última imagen que dibujó ParaView',
+      reason_pvserver_quiet: 'El pvserver en {pvserver} no ha aceptado ninguna conexión en {seconds} s, así que '
+        + 'parece que ha terminado.',
+      reason_pvserver_quiet_here: 'El pvserver no ha aceptado ninguna conexión en {seconds} s, así que parece que ha '
+        + 'terminado.',
+      reason_pvserver_closed_again: 'El pvserver volvió a cerrar la conexión justo después de que ParaView se uniera '
+        + 'de nuevo, así que parece que ha terminado.',
+      reason_pvserver_closed: 'El pvserver cerró su conexión, así que esta vista se ha detenido.',
+      reason_node_stopped: 'ParaView se detuvo, así que esta vista se ha detenido.',
+      reason_relaunch_stopped: 'Se detuvo la reconexión.',
+      reason_view_moved: 'ParaView volvió a iniciarse, pero esta vista no regresó aquí.',
+      reason_connector_moved: 'La configuración de conexión de ParaView ahora indica otro pvserver ({pvserver}), '
+        + 'así que esta vista ha terminado.',
+      reason_connector_cleared: 'La configuración de conexión de ParaView ya no indica ningún pvserver, así que esta '
+        + 'vista ha terminado.',
+      reason_stopped: 'ParaView se ha detenido, así que esta vista ha terminado.',
+      reason_rejoining: 'se cerró la conexión con el pvserver; uniéndose de nuevo',
+      reason_restarting: 'ParaView se detuvo; iniciándolo de nuevo',
+      reason_waiting_link: 'esperando a que vuelva el enlace con el pvserver',
+      reasonTry: ' (intento {tries})',
+      sentenceEnd: '.',
       statusFailed: 'Esta vista no pudo preguntar si ParaView sigue en marcha, así que no puede decir por qué '
         + 'no muestra una imagen en vivo; sigue preguntando. La aplicación anfitriona dijo: ',
     },
@@ -141,6 +183,22 @@
       stillTrying: ' 引き続き試行しています。',
       keptBelow: ' 最後の画像は下に残り、もう変わりません。',
       keptAlt: 'ParaView が最後に描画した画像',
+      reason_pvserver_quiet: '{pvserver} の pvserver が {seconds} 秒間接続を受け付けていないため、終了したようです。',
+      reason_pvserver_quiet_here: 'pvserver が {seconds} 秒間接続を受け付けていないため、終了したようです。',
+      reason_pvserver_closed_again: 'ParaView が再接続した直後に pvserver が再び接続を閉じたため、終了したようです。',
+      reason_pvserver_closed: 'pvserver が接続を閉じたため、このビューは停止しました。',
+      reason_node_stopped: 'ParaView が停止したため、このビューは停止しました。',
+      reason_relaunch_stopped: '再接続は停止されました。',
+      reason_view_moved: 'ParaView は再起動しましたが、このビューはここに戻りませんでした。',
+      reason_connector_moved: 'ParaView の接続設定が別の pvserver ({pvserver}) を指すようになったため、'
+        + 'このビューは終了しました。',
+      reason_connector_cleared: 'ParaView の接続設定が pvserver を指さなくなったため、このビューは終了しました。',
+      reason_stopped: 'ParaView が停止したため、このビューは終了しました。',
+      reason_rejoining: 'pvserver との接続が閉じたため、再接続しています',
+      reason_restarting: 'ParaView が停止したため、再起動しています',
+      reason_waiting_link: 'pvserver へのリンクが戻るのを待っています',
+      reasonTry: '（試行 {tries}）',
+      sentenceEnd: '。',
       statusFailed: 'このビューは ParaView がまだ動いているか確認できなかったため、ライブ画像が表示されない理由を'
         + '示せません。確認を続けています。ホストの応答: ',
     },
@@ -161,6 +219,26 @@
       stillTrying: ' Συνεχίζουμε να προσπαθούμε.',
       keptBelow: ' Η τελευταία εικόνα μένει από κάτω και δεν αλλάζει πια.',
       keptAlt: 'Η τελευταία εικόνα που σχεδίασε το ParaView',
+      reason_pvserver_quiet: 'Ο pvserver στο {pvserver} δεν έχει δεχτεί καμία σύνδεση για {seconds} s, οπότε '
+        + 'φαίνεται ότι έχει τερματιστεί.',
+      reason_pvserver_quiet_here: 'Ο pvserver δεν έχει δεχτεί καμία σύνδεση για {seconds} s, οπότε φαίνεται ότι έχει '
+        + 'τερματιστεί.',
+      reason_pvserver_closed_again: 'Ο pvserver έκλεισε ξανά τη σύνδεση αμέσως μόλις το ParaView συνδέθηκε πάλι, '
+        + 'οπότε φαίνεται ότι έχει τερματιστεί.',
+      reason_pvserver_closed: 'Ο pvserver έκλεισε τη σύνδεσή του, οπότε αυτή η προβολή σταμάτησε.',
+      reason_node_stopped: 'Το ParaView σταμάτησε, οπότε αυτή η προβολή σταμάτησε.',
+      reason_relaunch_stopped: 'Η επανασύνδεση διακόπηκε.',
+      reason_view_moved: 'Το ParaView ξεκίνησε ξανά, αλλά αυτή η προβολή δεν επέστρεψε εδώ.',
+      reason_connector_moved: 'Η ρύθμιση σύνδεσης του ParaView δείχνει πλέον άλλον pvserver ({pvserver}), οπότε '
+        + 'αυτή η προβολή τερματίστηκε.',
+      reason_connector_cleared: 'Η ρύθμιση σύνδεσης του ParaView δεν δείχνει πλέον κανέναν pvserver, οπότε αυτή η '
+        + 'προβολή τερματίστηκε.',
+      reason_stopped: 'Το ParaView σταμάτησε, οπότε αυτή η προβολή τερματίστηκε.',
+      reason_rejoining: 'η σύνδεση με τον pvserver έκλεισε· γίνεται νέα σύνδεση',
+      reason_restarting: 'το ParaView σταμάτησε· ξεκινά ξανά',
+      reason_waiting_link: 'αναμονή να επανέλθει η σύνδεση με τον pvserver',
+      reasonTry: ' (προσπάθεια {tries})',
+      sentenceEnd: '.',
       statusFailed: 'Αυτή η προβολή δεν μπόρεσε να ρωτήσει αν το ParaView εκτελείται ακόμη, οπότε δεν μπορεί να πει '
         + 'γιατί δεν δείχνει ζωντανή εικόνα. Συνεχίζει να ρωτά. Η εφαρμογή υποδοχής απάντησε: ',
     },
@@ -306,8 +384,9 @@
 
   // ParaView stopped for good: say why, stop reconnecting, and tell the host. A
   // picture already drawn stays below the notice (a run that ended leaves its last
-  // frame to look at); it no longer changes.
-  function stopView(text) {
+  // frame to look at); it no longer changes. The person reads the plain reason
+  // (reasonText); the host is told the agent's text, which says what to do next.
+  function stopView(text, reason) {
     stopped = text;
     clearTimeout(retryTimer);
     clearTimeout(checkTimer);
@@ -315,11 +394,29 @@
     const keeps = keptPicture || (drawn && !frame.hidden && frame.style.visibility !== 'hidden');
     if (keptPicture) kept.hidden = false;
     if (!keeps || keptPicture) frame.hidden = true;
-    showStatus(() => (keeps ? stopped + words.keptBelow : stopped));
+    const plain = (w) => reasonText(w, reason, 'lost');
+    showStatus(() => (keeps ? plain(words) + words.keptBelow : plain(words)));
     const said = keeps
       ? 'The ParaView view stopped; it still shows its last picture, which no longer changes. '
       : 'The ParaView view stopped and shows nothing now. ';
-    tellHost('stopped', said + stopped, stopped, keeps);
+    tellHost('stopped', said + stopped, plain(EN), keeps);
+  }
+
+  // The person's words for why the view ended, or for what is under way to bring
+  // it back: view_status's reason (a kind and its facts) in the person's language.
+  // A reason this page has no words for reads as a plain end, or a plain rejoin.
+  function reasonText(w, reason, state) {
+    const r = reason && typeof reason === 'object' ? reason : {};
+    let key = 'reason_' + r.kind;
+    if (r.kind === 'pvserver_quiet' && !r.pvserver) key = 'reason_pvserver_quiet_here';
+    if (typeof EN[key] !== 'string') key = state === 'relaunching' ? 'reason_rejoining' : 'reason_stopped';
+    const fill = (template) => template
+      .replace('{pvserver}', String(r.pvserver || ''))
+      .replace('{seconds}', String(Number.isFinite(r.seconds) ? r.seconds : ''))
+      .replace('{tries}', String(r.tries || ''));
+    const said = fill(w[key] || EN[key]);
+    if (state !== 'relaunching') return said;
+    return said + (r.tries ? fill(w.reasonTry || EN.reasonTry) : '') + (w.sentenceEnd || EN.sentenceEnd);
   }
 
   // The one state the banner shows is the one the host is told, so its header and
@@ -363,9 +460,10 @@
     if (typeof shown.connector_pvserver === 'string') args.connector_pvserver = shown.connector_pvserver;
     return args;
   }
-  function showRelaunch(text) {
-    const shown = EN.reconnecting + text;
-    showStatus(() => words.reconnecting + text, {
+  function showRelaunch(text, reason) {
+    const plain = (w) => reasonText(w, reason, 'relaunching');
+    const shown = EN.reconnecting + plain(EN);
+    showStatus(() => words.reconnecting + plain(words), {
       label: () => words.stopReconnecting,
       onClick: () => {
         const scene = opened && opened.structuredContent ? opened.structuredContent.scene : undefined;
@@ -392,12 +490,12 @@
         // so the checks below go on instead of waiting on a relaunch that has gone.
         const wasRelaunching = relaunching;
         if (status.state !== 'relaunching') relaunching = false;
-        if (status.state === 'lost') { stopView(text); return; }
+        if (status.state === 'lost') { stopView(text, status.reason); return; }
         if (status.state === 'relaunching') {
           // ParaView's node half is being started again with this scene: say each
           // try, let the person stop it, and look again soon.
           relaunching = true;
-          showRelaunch(text);
+          showRelaunch(text, status.reason);
           clearTimeout(checkTimer);
           checkTimer = setTimeout(() => { if (!linkUp) checkParaView(); }, RELAUNCH_LOOK_MS);
           return;
@@ -594,6 +692,10 @@
       } else if (data.type === 'clio.paraview.picture') {
         keepPicture(data);
       } else if (data.type === 'clio.paraview.drawn') {
+        // Only a page that is linked and has its pvserver draws: one whose link or
+        // pvserver went may still load a last frame (its view refitting to a stage
+        // the status line shortened), which is not a picture to replace the kept one.
+        if (!linkUp || nodeLost) return;
         drawn = true;
         // A page that draws again replaces the picture kept from the one before.
         if (keptPicture && !stopped) dropKeptPicture();
@@ -671,7 +773,7 @@
   setLocale(navigator.language);
   showStatus(() => words.opening);
   request('ui/initialize', {
-    appInfo: { name: 'paraview-view', version: '3.3.15' },
+    appInfo: { name: 'paraview-view', version: '3.3.16' },
     appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
     protocolVersion: PROTOCOL,
   }).then((result) => {

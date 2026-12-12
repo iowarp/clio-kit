@@ -48,6 +48,27 @@ BRIDGE_JS = r"""
     // only an empty canvas, and keeping that would tell the host a picture is there.
     var lastPicture = null;
     var localCanvas = null;
+    // Set once this page's link or its pvserver went: it draws nothing more, so a
+    // picture it still loads (the remote view refits to a frame the view's status
+    // line shortened, and the node sends one last frame) is not a new picture, and
+    // the view must not drop the kept one for it.
+    var gone = false;
+    // The view's own status line says what happens next (it joins again, or why it
+    // ended); trame's notice under the kept picture would say "closed" beside it,
+    // and a host that reads the page's text sees it through any cover.
+    function hideTrame() {
+      if (document.getElementById('clio-gone-style')) return;
+      var style = document.createElement('style');
+      style.id = 'clio-gone-style';
+      style.textContent = 'body * { visibility: hidden !important; }'
+        + ' #clio-kept-picture, #clio-kept-picture * { visibility: visible !important; }';
+      (document.head || document.documentElement).appendChild(style);
+    }
+    function pageGone() {
+      gone = true;
+      keepPicture();
+      hideTrame();
+    }
     function keepPicture() {
       if (document.getElementById('clio-kept-picture')) return;
       var source = lastPicture && lastPicture.isConnected ? lastPicture
@@ -81,7 +102,7 @@ BRIDGE_JS = r"""
       } catch (e) { /* a picture that cannot be read stays in this page only */ }
     }
     function linkDown() {
-      keepPicture();
+      pageGone();
       post({ type: 'clio.paraview.link', up: false });
     }
     var client = trame.client;
@@ -96,7 +117,7 @@ BRIDGE_JS = r"""
     window.addEventListener('vtk-scene-loaded', function (e) {
       var detail = (e && e.detail) || {};
       trame.trigger('clio_scene_loaded', [!!detail.ok, String(detail.error || '').slice(0, 300)]);
-      if (!detail.ok) return;
+      if (!detail.ok || gone) return;
       var canvas = document.querySelector('.clio-view canvas');
       if (!canvas) return;
       var first = !localCanvas;
@@ -146,6 +167,7 @@ BRIDGE_JS = r"""
       if (asking) { wanted = true; return; }
       wanted = false;
       clearTimeout(again);
+      if (gone) return;
       var size = boxSize();
       if (size[0] < 10 || size[1] < 10 || document.hidden) return;
       if (trame.state.get && trame.state.get('viewMode') !== 'remote') {
@@ -190,7 +212,7 @@ BRIDGE_JS = r"""
       if (!box) { setTimeout(watchPicture, 200); return; }
       box.addEventListener('load', function (e) {
         var img = e.target;
-        if (!img || img.tagName !== 'IMG') return;
+        if (gone || !img || img.tagName !== 'IMG') return;
         var rect = img.getBoundingClientRect();
         var size = Math.round(rect.width) + 'x' + Math.round(rect.height);
         if (rect.width < 1 || rect.height < 1 || img.naturalWidth < rect.width * 0.9) return;
@@ -219,10 +241,11 @@ BRIDGE_JS = r"""
     // asks the front whether ParaView joins its pvserver again or has ended.
     trame.state.watch(['clio_lost'], function (text) {
       if (!text) return;
-      keepPicture();
+      pageGone();
       post({ type: 'clio.paraview.lost', text: text });
     });
     if (trame.state.get && trame.state.get('clio_lost')) {
+      pageGone();
       post({ type: 'clio.paraview.lost', text: trame.state.get('clio_lost') });
     }
   }
