@@ -69,6 +69,8 @@ schema-version = 1
 # never the host's error page, and an ended view reloaded keeps its last picture.
 # 3.3.18 opens, reopens and rejoins a growing source on its latest step with no
 # catch-up through old steps, and keeps the picture where the live one was.
+# 3.3.19 lays a view's banner out as one bar at every width and in every language,
+# its button beside the words, and a kept picture sits below the bar, not under it.
 # slicer 1.0.0 is a new server: it slices STL, 3MF and STEP models with the
 # PrusaSlicer or OrcaSlicer already installed (never downloaded) and shows the
 # toolpaths layer by layer in an MCP Apps view (ui://slicer/layers).
@@ -201,7 +203,7 @@ node-hardware = "2.3.4"
 ocean = "1.0.0"
 pandas = "2.4.2"
 parallel-sort = "2.3.4"
-paraview = "3.3.18"
+paraview = "3.3.19"
 parquet = "2.3.2"
 pdf = "1.0.0"
 plot = "2.2.9"

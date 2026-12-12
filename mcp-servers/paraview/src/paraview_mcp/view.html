@@ -17,9 +17,14 @@
   html, body { margin: 0; height: 100%; font: 13px var(--font-sans); }
   body { display: flex; flex-direction: column; min-height: 520px;
     background: var(--color-background-primary); color: var(--color-text-primary); }
-  #status { padding: 6px 10px; border-bottom: 1px solid var(--color-border-primary); }
+  /* One bar at any width and in any language: the words wrap beside the button, which
+     keeps to the bar's right (its own label wraps too in a narrow pocket). */
+  #status { display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+    border-bottom: 1px solid var(--color-border-primary); }
   #status[hidden] { display: none; }
-  #status button { font: inherit; margin-left: 8px; }
+  #status .words { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  #status button { font: inherit; flex: none; max-width: 50%; white-space: normal;
+    overflow-wrap: anywhere; }
   #stage { flex: 1; position: relative; display: flex; min-height: 480px; }
   #frame { flex: 1; width: 100%; border: 0; min-height: 480px; }
   #frame[hidden] { display: none; }
@@ -27,10 +32,14 @@
   #kept[hidden] { display: none; }
   #kept img { position: absolute; }
   /* A kept picture stays where the live page showed it: the status line lies over
-     its top (the page's own bar there) rather than pushing it down. */
+     its top (the page's own bar there) rather than pushing it down. The picture is
+     cut below the bar (--status-height) instead of lying under it, so nothing that
+     paints pictures over boxes (a host's snapshot) hides the bar's lower part. */
   body.keeping { position: relative; }
   body.keeping #status { position: absolute; top: 0; left: 0; right: 0; z-index: 1;
     background: var(--color-background-primary); }
+  body.keeping #kept { top: var(--status-height, 0px); }
+  body.keeping #kept img.placed { margin-top: calc(-1 * var(--status-height, 0px)); }
 </style>
 </head>
 <body>
@@ -45,6 +54,10 @@
   const PROTOCOL = '2026-01-26';
   const SERVICE_KEY = 'ai.iowarp.clio/service';
   const statusBox = document.getElementById('status');
+  // The bar's height at its current width and words, for a kept picture cut below it.
+  new ResizeObserver(() => {
+    document.body.style.setProperty('--status-height', statusBox.hidden ? '0px' : statusBox.offsetHeight + 'px');
+  }).observe(statusBox);
   const frame = document.getElementById('frame');
   const pending = new Map();
   let nextId = 1;
@@ -64,6 +77,22 @@
   const kept = document.getElementById('kept');
   const keptImage = kept.querySelector('img');
   let keptPicture = false;
+  // A picture without its place (the front's, for a view loaded again) is fitted whole
+  // into the stage, its own box sized to it: something that draws an image into its
+  // box (a host's snapshot) then shows it unstretched, as the page does.
+  function fitKeptImage() {
+    if (keptImage.classList.contains('placed')) return;
+    const width = keptImage.naturalWidth, height = keptImage.naturalHeight;
+    const room = kept.getBoundingClientRect();
+    if (!width || !height || !room.width || !room.height) return;
+    const scale = Math.min(room.width / width, room.height / height);
+    keptImage.style.width = Math.round(width * scale) + 'px';
+    keptImage.style.height = Math.round(height * scale) + 'px';
+    keptImage.style.left = Math.round((room.width - width * scale) / 2) + 'px';
+    keptImage.style.top = Math.round((room.height - height * scale) / 2) + 'px';
+  }
+  keptImage.addEventListener('load', fitKeptImage);
+  new ResizeObserver(fitKeptImage).observe(kept);
   // The bridge's picture not yet handed to the front, which keeps it (view_status's
   // picture) so this view, loaded again once ParaView went, still shows it.
   let pictureForFront = '';
@@ -80,7 +109,8 @@
     keptImage.style.top = place(data.top, '0');
     keptImage.style.width = place(data.width, '100%');
     keptImage.style.height = place(data.height, '100%');
-    keptImage.style.objectFit = 'contain';
+    keptImage.classList.toggle('placed', placed);
+    fitKeptImage();
     kept.style.background = typeof data.background === 'string' ? data.background : '';
     keptPicture = true;
     kept.hidden = false;
@@ -290,7 +320,10 @@
   function showStatus(text, button) {
     redraw = () => showStatus(text, button);
     statusBox.hidden = false;
-    statusBox.textContent = typeof text === 'function' ? text() : text;
+    const said = document.createElement('span');
+    said.className = 'words';
+    said.textContent = typeof text === 'function' ? text() : text;
+    statusBox.replaceChildren(said);
     if (button) {
       const spec = button === true ? { label: () => words.reconnect, onClick: () => loadFrame() } : button;
       const element = document.createElement('button');
@@ -846,7 +879,7 @@
   setLocale(navigator.language);
   showStatus(() => words.opening);
   request('ui/initialize', {
-    appInfo: { name: 'paraview-view', version: '3.3.18' },
+    appInfo: { name: 'paraview-view', version: '3.3.19' },
     appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
     protocolVersion: PROTOCOL,
   }).then((result) => {
