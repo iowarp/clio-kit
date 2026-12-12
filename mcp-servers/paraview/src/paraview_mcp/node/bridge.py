@@ -183,7 +183,12 @@ BRIDGE_JS = r"""
         if (!img || img.tagName !== 'IMG') return;
         var rect = img.getBoundingClientRect();
         var size = Math.round(rect.width) + 'x' + Math.round(rect.height);
-        if (rect.width < 1 || img.naturalWidth < rect.width * 0.9) return;
+        if (rect.width < 1 || rect.height < 1 || img.naturalWidth < rect.width * 0.9) return;
+        // A picture drawn for another shape (the view's size before this page, kept
+        // by the pictures its follow sends) fills the width of a narrow, tall frame as
+        // a thin band: it is not this page's picture, so the page keeps asking.
+        var shape = (img.naturalWidth / Math.max(1, img.naturalHeight)) / (rect.width / rect.height);
+        if (shape > 1.1 || shape < 1 / 1.1) return;
         shown = true;
         lastPicture = img;
         // The node half counts the pictures its viewers really show, told at

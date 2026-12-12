@@ -68,6 +68,15 @@ them. Each entry below names the setting that restores the old behaviour.
   takes lxml-html-clean 0.4.7 and copernicus takes semver 3.2.1. PyTables has
   no fixed release for its HDF5 attribute unpickling (CVE-2026-134019); pandas
   only writes HDF5, so its audit lists that advisory as reviewed.
+- **paraview 3.3.13, a view draws at any panel width**: in the Wing take, a
+  view on a live pvserver showed "Nothing drawn" in a 492 px panel and drew
+  only once widened. A page's picture waited until no view's follow asked for
+  a turn; with several views following growing sources over a slow link one
+  always did, so a page opened at a new size never got its picture. Pictures
+  now take turns with the follow, at most one background turn apart. A
+  picture the follow pushed at the view's old size no longer counts as shown
+  when its shape differs from the panel's, so the page asks again for one
+  drawn at its own size instead of keeping a letterboxed strip.
 - **paraview 3.3.12, a viewer count of 0 says it is read live**: in the Wing 2
   take, `scene_state` read "0 viewer(s) connected" while no CLIO window showed the
   view yet, and the agent could take one such read as final. With no viewer
