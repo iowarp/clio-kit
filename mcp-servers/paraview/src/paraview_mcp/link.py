@@ -87,6 +87,10 @@ class NodeClient:
             error = payload.get("error") or {}
             if exc.code == 401:
                 raise LinkError("the node half refused the token") from exc
+            if exc.code == 502:
+                # The porter holds the port and answers 502 only when the node
+                # half behind it does not answer: that node half has gone.
+                raise LinkError("the node half behind its port did not answer") from exc
             raise ParaViewError(
                 str(error.get("code") or f"http_{exc.code}"),
                 str(error.get("message") or f"The node half answered {exc.code}."),

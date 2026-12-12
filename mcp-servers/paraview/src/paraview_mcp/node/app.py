@@ -298,13 +298,13 @@ class NodeApp(CommandRoutes, GrowthWork):
         }
 
     def pvserver_lost(self, reason: str) -> None:
-        """The pvserver went: nothing more is drawn, and the view says why."""
+        """The pvserver connection closed: nothing more is drawn here, and the view
+        is told what this node half saw. Whether the pvserver itself ended is not
+        known here (the path to it can drop while it runs), so the view asks the
+        front, which joins it again or says why it ended."""
         self.lost = reason
         with self.server.state:
-            self.server.state.clio_lost = (
-                f"ParaView stopped: {reason}. The scene is saved, and the agent "
-                "can open it again once the server runs."
-            )
+            self.server.state.clio_lost = f"{reason[:1].upper()}{reason[1:]}."
 
     def _went_during_call(self) -> Any:
         """A refusal when the pvserver closed while the call ran, else ``None``.

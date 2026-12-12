@@ -68,6 +68,19 @@ them. Each entry below names the setting that restores the old behaviour.
   takes lxml-html-clean 0.4.7 and copernicus takes semver 3.2.1. PyTables has
   no fixed release for its HDF5 attribute unpickling (CVE-2026-134019); pandas
   only writes HDF5, so its audit lists that advisory as reviewed.
+- **paraview 3.3.15, a view follows its pvserver, not the run beside it**: in
+  the Wing take, every ParaView tab read "Stopped — Reconnecting" while the
+  pvserver job still ran. Relay retired its idle fleet connection, which cut
+  the forward to the pvserver for a few seconds. The node half saw its
+  pvserver connection close and told the page, which stopped the view for
+  good, so the front never tried to join again. Now the page asks the front,
+  which joins the pvserver again with the same scenes and says each try. A
+  join that finds nothing at the address is tried again until the address has
+  refused for the start-stall time (120 s by default); one whose address takes
+  connections is tried for as long as it does. A changed or cleared connector
+  still ends the view at once. A join again no longer takes over the node half
+  that lost its pvserver while it shuts down, and a tool call made during a
+  join waits with progress every 2 s instead of in silence.
 - **paraview 3.3.14, a narrow view shows the whole dataset**: at 360 px a
   square field was cut off on the right, while at 492 px it fit. ParaView fits
   a camera for the view's width and height at the time of the fit; the fit was
