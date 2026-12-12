@@ -62,8 +62,11 @@ class Shared:
     #: Until when background work holds off after a page's picture, so a picture
     #: and a background stage do not hold the loop back to back.
     drawn_at: float = 0.0
-    #: Background work waiting for its turn, in the order it asked.
+    #: Background work and pages' pictures waiting for their turn, in the order they
+    #: take it.
     queue: deque[object] = field(default_factory=deque)
+    #: Whether the last turn taken was a page's picture.
+    last_picture: bool = False
     #: The latest turn waits, in seconds.
     recent_waits: deque[float] = field(
         default_factory=lambda: deque(maxlen=TURN_RECENT)
@@ -96,7 +99,8 @@ class Shared:
         the loop, so each leaves it free for a while after its work (TURN_GAP at
         most), and commands and pages get in however many views are open. Turns go
         in the order they were asked for, so one view's catch-up cannot keep another
-        view's follow waiting. Returns the seconds it waited."""
+        view's follow waiting; a page's picture goes ahead (``picture_turn``).
+        Returns the seconds it waited."""
         me = object()
         self.queue.append(me)
         asked = time.monotonic()
@@ -107,6 +111,7 @@ class Shared:
                     await asyncio.sleep(wait)
                 elif self.queue[0] is me:
                     waited = time.monotonic() - asked
+                    self.last_picture = False
                     if waited > TURN_SLOW:
                         print(
                             f"background work waited {waited:.0f} s for its turn",
@@ -118,6 +123,43 @@ class Shared:
                     await asyncio.sleep(TURN_POLL)
         finally:
             self.queue.remove(me)
+
+    async def picture_turn(self) -> object:
+        """Wait for a page's picture's turn: once the commands that came in have
+        started, and ahead of background work waiting for its turn, unless the turn
+        before was a picture too. A picture used to wait until no background work
+        asked for a turn at all; with several views following a growing source over
+        a slow link one of them always did, and a page that opened (a new tab, a
+        narrower panel) never got its first picture. Now a picture waits for one
+        turn of background work at most, and pictures asked back to back (a drag)
+        take turns with background work rather than keep it from the loop. Give the
+        returned place to ``pictured`` once drawn."""
+        # Commands that came in start first, before the picture takes its place: a
+        # command can wait for a view's growth check to end, and that check waits
+        # for its turn between stages, so a picture holding the head of the queue
+        # for a command would hold all three.
+        while self.waiting > 0:
+            await asyncio.sleep(TURN_POLL)
+        me = object()
+        if self.last_picture and self.queue:
+            # One turn of background work between two pictures.
+            self.queue.insert(1, me)
+        else:
+            self.queue.appendleft(me)
+        try:
+            while self.queue[0] is not me:
+                await asyncio.sleep(TURN_POLL)
+        except BaseException:
+            self.queue.remove(me)
+            raise
+        self.last_picture = True
+        return me
+
+    def pictured(self, place: object, began: float) -> None:
+        """A picture that had its turn (``picture_turn``) is drawn."""
+        if place in self.queue:
+            self.queue.remove(place)
+        self.drew(began)
 
     def worked(self, began: float) -> float:
         """Note background work that began at ``began``; return how long it took."""
