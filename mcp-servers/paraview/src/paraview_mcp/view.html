@@ -412,14 +412,24 @@
   let loads = 0;
   function loadFrame() {
     if (!serviceUrl) {
-      showStatus(() => words.noService);
+      failView(() => words.noService, EN.noService);
       return;
     }
-    const base = new URL(serviceUrl, document.baseURI);
-    if (!base.pathname.endsWith('/')) base.pathname += '/';
-    // trame connects its WebSocket beside its page, under the same route.
-    const page = new URL('index.html', base);
-    page.search = base.search;
+    let page;
+    try {
+      const base = new URL(serviceUrl, document.baseURI);
+      if (!base.pathname.endsWith('/')) base.pathname += '/';
+      // trame connects its WebSocket beside its page, under the same route.
+      page = new URL('index.html', base);
+      page.search = base.search;
+    } catch (error) {
+      const reason = error && error.message;
+      failView(
+        () => words.notStarted.replace('{0}', reason || words.unknownError),
+        EN.notStarted.replace('{0}', reason || EN.unknownError),
+      );
+      return;
+    }
     if (!waiting) showStatus(() => words.opening);
     pageReady = false;
     drawn = false;
@@ -464,6 +474,18 @@
           else put();
         }, put);
       });
+  }
+
+  // The view failed to open for good: show why, stop any pending load or retry,
+  // and tell the host as stopped in the same English words.
+  function failView(bannerText, hostText) {
+    stopped = hostText;
+    clearTimeout(retryTimer);
+    clearTimeout(checkTimer);
+    retryTimer = null;
+    frame.hidden = true;
+    showStatus(bannerText);
+    tellHost('stopped', hostText, hostText, false);
   }
 
   // ParaView stopped for good: say why, stop reconnecting, and tell the host. A
@@ -852,8 +874,8 @@
       case 'ui/notifications/tool-result': {
         opened = data.params || null;
         if (opened && opened.isError) {
-          const text = (opened.content || []).map((c) => c.text || '').join('\n');
-          showStatus(() => text || words.couldNotOpen);
+          const text = (opened.content || []).map((c) => c.text || '').filter(Boolean).join('\n').trim();
+          failView(() => text || words.couldNotOpen, text || EN.couldNotOpen);
         }
         break;
       }
@@ -879,7 +901,7 @@
   setLocale(navigator.language);
   showStatus(() => words.opening);
   request('ui/initialize', {
-    appInfo: { name: 'paraview-view', version: '3.3.19' },
+    appInfo: { name: 'paraview-view', version: '3.3.20' },
     appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
     protocolVersion: PROTOCOL,
   }).then((result) => {
@@ -889,14 +911,17 @@
     notify('ui/notifications/initialized', {});
     notify('ui/notifications/size-changed', { width: document.body.clientWidth, height: 560 });
     serviceUrl = serviceFrom(hostContext);
-    loadFrame();
+    if (!stopped) loadFrame();
     const modes = hostContext.availableDisplayModes || [];
     if (modes.includes('fullscreen') && hostContext.displayMode !== 'fullscreen') {
       request('ui/request-display-mode', { mode: 'fullscreen' }).catch(() => {});
     }
   }).catch((error) => {
     const reason = error && error.message;
-    showStatus(() => words.notStarted.replace('{0}', reason || words.unknownError));
+    failView(
+      () => words.notStarted.replace('{0}', reason || words.unknownError),
+      EN.notStarted.replace('{0}', reason || EN.unknownError),
+    );
   });
 })();
 </script>
