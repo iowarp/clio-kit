@@ -59,16 +59,22 @@
   const kept = document.getElementById('kept');
   const keptImage = kept.querySelector('img');
   let keptPicture = false;
+  // The bridge's picture not yet handed to the front, which keeps it (view_status's
+  // picture) so this view, loaded again once ParaView went, still shows it.
+  let pictureForFront = '';
   function keepPicture(data) {
     if (typeof data.url !== 'string' || !data.url.startsWith('data:image/')) return;
     // Placed as it was in the page, at its own size: a status line above the frame
-    // may shorten the space, which crops the picture rather than stretching it.
-    const place = (value) => (Number.isFinite(value) ? Math.round(value) + 'px' : '0');
+    // may shorten the space, which crops the picture rather than stretching it. One
+    // the front kept for a view loaded again comes without its place and fills the
+    // stage, fitted.
+    const placed = Number.isFinite(data.width) && Number.isFinite(data.height);
+    const place = (value, whole) => (Number.isFinite(value) ? Math.round(value) + 'px' : placed ? '0' : whole);
     keptImage.src = data.url;
-    keptImage.style.left = place(data.left);
-    keptImage.style.top = place(data.top);
-    keptImage.style.width = place(data.width);
-    keptImage.style.height = place(data.height);
+    keptImage.style.left = place(data.left, '0');
+    keptImage.style.top = place(data.top, '0');
+    keptImage.style.width = place(data.width, '100%');
+    keptImage.style.height = place(data.height, '100%');
     keptImage.style.objectFit = 'contain';
     kept.style.background = typeof data.background === 'string' ? data.background : '';
     keptPicture = true;
@@ -330,7 +336,7 @@
     if (!frame.src || stopped) return;
     setTimeout(() => {
       if (pageReady || linkUp || stopped || checking || relaunching) return;
-      request('tools/call', { name: 'view_status', arguments: statusArguments() })
+      askStatus()
         .then((result) => {
           const status = (result && result.structuredContent) || {};
           if (pageReady || linkUp || stopped) return;
@@ -360,6 +366,10 @@
     }, wait);
   }
 
+  // The HTTP status the host answered for ParaView's page when it refused it (its
+  // path to ParaView's node half is down), else 0; view_status words it for the agent.
+  let pageRefusal = 0;
+  let loads = 0;
   function loadFrame() {
     if (!serviceUrl) {
       showStatus(() => words.noService);
@@ -371,15 +381,49 @@
     const page = new URL('index.html', base);
     page.search = base.search;
     if (!waiting) showStatus(() => words.opening);
-    frame.hidden = false;
-    // The page stays out of sight until ParaView's bridge answers in it: a proxy
-    // that could not reach ParaView answers with an error document instead.
-    frame.style.visibility = 'hidden';
     pageReady = false;
     drawn = false;
-    frame.src = page.href;
     clearTimeout(checkTimer);
-    checkTimer = setTimeout(() => { if (!linkUp) checkParaView(); }, LINK_WAIT_MS);
+    const load = ++loads;
+    // Only ParaView's own page goes in the frame, so it is asked for first. A host
+    // whose path to ParaView is down (its node half gone, the forward to it closed)
+    // answers with an error document of its own; a frame that loaded one holds its
+    // text, which a host that reads the page's content (a snapshot) shows over the
+    // kept picture, however the frame is hidden. A refused page stays out, and the
+    // front says why. A host that does not let the view read its answer (its own
+    // errors carry no CORS for the view) leaves the front to say whether ParaView's
+    // node half answers: the page loads only then.
+    const put = () => {
+      if (load !== loads || stopped) return;
+      frame.hidden = false;
+      // The page stays out of sight until ParaView's bridge answers in it.
+      frame.style.visibility = 'hidden';
+      frame.src = page.href;
+      checkTimer = setTimeout(() => { if (!linkUp) checkParaView(); }, LINK_WAIT_MS);
+    };
+    fetch(page.href, { cache: 'no-store', credentials: 'omit' })
+      .then((response) => {
+        if (response.body) response.body.cancel().catch(() => {});
+        return response.ok ? 0 : response.status;
+      }, () => -1)
+      .then((answer) => {
+        if (load !== loads || stopped) return;
+        pageRefusal = Math.max(0, answer);
+        if (answer > 0) {
+          checkParaView();
+          return;
+        }
+        if (answer === 0) {
+          put();
+          return;
+        }
+        askStatus().then((result) => {
+          const state = ((result && result.structuredContent) || {}).state;
+          if (load !== loads || stopped) return;
+          if (state === 'relaunching' || state === 'lost') checkParaView();
+          else put();
+        }, put);
+      });
   }
 
   // ParaView stopped for good: say why, stop reconnecting, and tell the host. A
@@ -458,7 +502,25 @@
     const args = {};
     if (shown.scene) args.scene = shown.scene;
     if (typeof shown.connector_pvserver === 'string') args.connector_pvserver = shown.connector_pvserver;
+    if (pageRefusal) args.page_status = pageRefusal;
+    args.shows_picture = pictureShown();
     return args;
+  }
+  // Asks the front about ParaView, handing it the bridge's last picture once.
+  function askStatus() {
+    const args = statusArguments();
+    const handed = pictureForFront;
+    if (handed) args.picture = handed;
+    return request('tools/call', { name: 'view_status', arguments: args }).then((result) => {
+      if (handed && pictureForFront === handed) pictureForFront = '';
+      return result;
+    });
+  }
+  // A view loaded again while ParaView is gone or rejoining shows the last picture
+  // the front kept for it, under the banner, as the page before it did.
+  function takeFrontPicture(status) {
+    if (pictureShown() || typeof status.picture !== 'string') return;
+    keepPicture({ url: status.picture });
   }
   function showRelaunch(text, reason) {
     const plain = (w) => reasonText(w, reason, 'relaunching');
@@ -480,7 +542,7 @@
   function checkParaView() {
     if (checking || stopped || linkUp) return;
     checking = true;
-    request('tools/call', { name: 'view_status', arguments: statusArguments() })
+    askStatus()
       .then((result) => {
         if (stopped || linkUp) return;
         failedLooks = 0;
@@ -490,11 +552,15 @@
         // so the checks below go on instead of waiting on a relaunch that has gone.
         const wasRelaunching = relaunching;
         if (status.state !== 'relaunching') relaunching = false;
-        if (status.state === 'lost') { stopView(text, status.reason); return; }
+        if (status.state === 'lost') { takeFrontPicture(status); stopView(text, status.reason); return; }
         if (status.state === 'relaunching') {
           // ParaView's node half is being started again with this scene: say each
           // try, let the person stop it, and look again soon.
           relaunching = true;
+          takeFrontPicture(status);
+          // A page that never answered holds no ParaView (a host's error document,
+          // loaded unasked); it leaves the stage until ParaView is back.
+          if (!pageReady) frame.hidden = true;
           showRelaunch(text, status.reason);
           clearTimeout(checkTimer);
           checkTimer = setTimeout(() => { if (!linkUp) checkParaView(); }, RELAUNCH_LOOK_MS);
@@ -529,10 +595,11 @@
         // has had LOAD_WAITS looks at a free ParaView, or at once when ParaView is not
         // there; a ParaView busy with a long render cannot answer the page, so those
         // looks do not count. A first connect that failed before any link message
-        // never retries on its own.
+        // never retries on its own. A page the host refused was never loaded, so
+        // nothing is loading: it is asked for again, backing off.
         if (status.state !== 'busy') patience += 1;
-        const loading = status.state === 'busy'
-          || (status.state === 'running' && patience < LOAD_WAITS);
+        const loading = !pageRefusal && (status.state === 'busy'
+          || (status.state === 'running' && patience < LOAD_WAITS));
         if (status.state === 'closed' || loading) {
           checkTimer = setTimeout(() => { if (!linkUp) checkParaView(); }, LINK_WAIT_MS);
         } else {
@@ -691,6 +758,7 @@
         sendTheme();
       } else if (data.type === 'clio.paraview.picture') {
         keepPicture(data);
+        pictureForFront = typeof data.url === 'string' ? data.url : '';
       } else if (data.type === 'clio.paraview.drawn') {
         // Only a page that is linked and has its pvserver draws: one whose link or
         // pvserver went may still load a last frame (its view refitting to a stage
@@ -773,7 +841,7 @@
   setLocale(navigator.language);
   showStatus(() => words.opening);
   request('ui/initialize', {
-    appInfo: { name: 'paraview-view', version: '3.3.16' },
+    appInfo: { name: 'paraview-view', version: '3.3.17' },
     appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
     protocolVersion: PROTOCOL,
   }).then((result) => {
