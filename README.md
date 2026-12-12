@@ -170,9 +170,9 @@ Requires Node.js 22.20.0+. From your working project:
 
 ```bash
 # All skills
-npx skills@1.5.25 add /path/to/clio-kit --skill '*' --agent codex --copy
+npx skills@1.10.1 add /path/to/clio-kit --skill '*' --agent codex --copy
 # Individual skill
-npx skills@1.5.25 add /path/to/clio-kit --skill dataset-explore --agent codex --copy
+npx skills@1.10.1 add /path/to/clio-kit --skill dataset-explore --agent codex --copy
 ```
 
 Replace `codex` with `claude-code` or `antigravity`. MCP servers require separate configuration.

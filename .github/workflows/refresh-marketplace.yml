@@ -35,9 +35,9 @@ jobs:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           ref: ${{ github.ref_name }}
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: '0.11.28'
+          version: '0.13.15'
           python-version: '3.13'
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -48,7 +48,7 @@ jobs:
         run: uv run --frozen clio-kit marketplace refresh --root .
       - name: Discover local folders and update both catalogues
         run: uv run --frozen clio-kit marketplace sync
-      - run: npm install --global @anthropic-ai/claude-code@2.1.266
+      - run: npm install --global @anthropic-ai/claude-code@2.1.346
       - run: claude plugin validate . --strict
       - name: Commit generated catalogues and manifests
         run: |
