@@ -68,6 +68,20 @@ them. Each entry below names the setting that restores the old behaviour.
   takes lxml-html-clean 0.4.7 and copernicus takes semver 3.2.1. PyTables has
   no fixed release for its HDF5 attribute unpickling (CVE-2026-134019); pandas
   only writes HDF5, so its audit lists that advisory as reviewed.
+- **paraview 3.3.17, a view whose path is down shows only its banner and
+  picture**: while ParaView's node half was being started again, the page showed
+  the host's own error under the banner ("proxy error: Cannot connect to host
+  …"). The view reloaded its frame without checking first. The host answered
+  that reload with an error document, and the frame took it in, hidden only by
+  `visibility`. A host snapshot that reads into frames then painted that text
+  over the kept picture. The view now asks for ParaView's page before loading
+  it: a refused page stays out of the frame, and view_status tells the agent
+  the HTTP status in the app's own words. When a host's error carries no CORS,
+  the front says whether ParaView is back, and the frame loads only then. A
+  rejoin, a forward that dropped, a node half that was gone and a pvserver
+  that ended all leave the same banner over the kept picture. The front also
+  keeps each view's last picture, so an ended view that is loaded again shows
+  it under its reason instead of an empty stage.
 - **paraview 3.3.16, a rejoin keeps its picture and an end says why in plain
   words**: while the banner read "Reconnecting… (try 1)", a large "Connection
   closed" stood over the scene. When the view's status line appeared, it
