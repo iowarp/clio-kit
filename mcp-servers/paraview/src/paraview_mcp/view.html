@@ -351,6 +351,9 @@
   const FAILED_LOOKS = 3;
   let failedLooks = 0;
   let relaunching = false;
+  // Whether the page's node half said its pvserver connection closed: a ParaView
+  // that answers again has joined it once more, so the page loads from it at once.
+  let nodeLost = false;
   // What view_status needs to say why the view's ParaView went: its scene, and the
   // pvserver the connector named when it opened, for a view drawn there.
   function statusArguments() {
@@ -399,8 +402,10 @@
           checkTimer = setTimeout(() => { if (!linkUp) checkParaView(); }, RELAUNCH_LOOK_MS);
           return;
         }
-        if (wasRelaunching && status.state === 'running') {
-          // Started again on the same port and token: load the page from it now.
+        if ((wasRelaunching || nodeLost) && status.state === 'running') {
+          // Started again (or joined again) on the same port and token: load the
+          // page from it now.
+          nodeLost = false;
           patience = 0;
           retries = 0;
           clearTimeout(retryTimer);
@@ -596,11 +601,20 @@
         sentText = '';
         schedule();
       } else if (data.type === 'clio.paraview.lost' && data.text) {
-        stopView(String(data.text));
+        // This page's node half saw its pvserver connection close. Whether the
+        // pvserver ended is the front's to say: it joins it again with the same
+        // scenes, or says why the view ended. Only that end stops the view.
+        if (stopped) return;
+        linkUp = false;
+        nodeLost = true;
+        const said = String(data.text);
+        showStatus(() => (pictureShown() ? words.keptChecking : words.notDrawn) + said, true);
+        checkParaView();
       } else if (data.type === 'clio.paraview.link') {
         if (stopped) return;
         if (data.up) {
           linkUp = true;
+          nodeLost = false;
           showFrame();
           // The host was told nothing is drawn; the next report withdraws that.
           if (waiting) { sentText = ''; schedule(); }
@@ -657,7 +671,7 @@
   setLocale(navigator.language);
   showStatus(() => words.opening);
   request('ui/initialize', {
-    appInfo: { name: 'paraview-view', version: '3.3.14' },
+    appInfo: { name: 'paraview-view', version: '3.3.15' },
     appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
     protocolVersion: PROTOCOL,
   }).then((result) => {

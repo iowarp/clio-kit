@@ -61,6 +61,8 @@ schema-version = 1
 # views following growing sources, and a picture of the wrong shape is redrawn.
 # 3.3.14 fits a camera nobody placed to the page's own shape, so a narrow panel
 # shows the whole dataset; a camera the person or the agent placed stays.
+# 3.3.15 joins a pvserver again when the path to it drops (a relay forward
+# rebuilt) instead of stopping its views, and ends them once it refuses.
 # slicer 1.0.0 is a new server: it slices STL, 3MF and STEP models with the
 # PrusaSlicer or OrcaSlicer already installed (never downloaded) and shows the
 # toolpaths layer by layer in an MCP Apps view (ui://slicer/layers).
@@ -193,7 +195,7 @@ node-hardware = "2.3.4"
 ocean = "1.0.0"
 pandas = "2.4.2"
 parallel-sort = "2.3.4"
-paraview = "3.3.14"
+paraview = "3.3.15"
 parquet = "2.3.2"
 pdf = "1.0.0"
 plot = "2.2.9"

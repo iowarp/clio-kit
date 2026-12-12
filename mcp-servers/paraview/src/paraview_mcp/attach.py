@@ -113,9 +113,11 @@ class Attacher(NodeReporting):
         Unless ``opening``, a node half that was linked and has gone raises the
         reason it went, rather than starting an empty one in its place. A node half
         that is busy is waited for, with each wait told to ``progress``, until it
-        answers or ``stop`` is set.
+        answers or ``stop`` is set. A call behind another that holds ParaView (a
+        join again with the scenes, say) waits for it and says so each wait.
         """
-        with self.lock:
+        self._hold(stop, progress)
+        try:
             self._call = (stop, progress)
             try:
                 link = self.link
@@ -144,6 +146,8 @@ class Attacher(NodeReporting):
                 return self.link
             finally:
                 self._call = (None, None)
+        finally:
+            self.lock.release()
 
     def remember(self, scene: str, remote: Any, local: int | None) -> None:
         """Note a scene's view ports once open_view opened it, so a node half
@@ -233,8 +237,8 @@ class Attacher(NodeReporting):
 
     def _kick(self, why: str, rejoin: bool = False) -> dict[str, Any]:
         """Start the background relaunch, once; its state. ``rejoin`` when the node
-        half went because its pvserver connection closed: one join that fails then
-        means the pvserver has ended."""
+        half went because its pvserver connection closed: the new node half then
+        joins the pvserver again, for as long as the pvserver may still run."""
         if self.relaunch is not None and self._relauncher is not None:
             return self.relaunch
         relaunch: dict[str, Any] = {
@@ -260,10 +264,13 @@ class Attacher(NodeReporting):
         connection closed (``lost``), with its scenes, for a call to go on with.
 
         The path to a pvserver can drop while the pvserver runs on (a port forward
-        rebuilt after its owner restarted). A join that fails means the pvserver
-        has ended, and raises ``lost`` with what the join said.
+        rebuilt after its owner restarted). A join that does not get through now
+        goes on in the background, said in :meth:`status` each try, and this call
+        says so; it ends only once the address has taken no client for
+        ``start_stall`` seconds, the person stops it, or a join loses the pvserver.
         """
-        with self.lock:
+        self._hold(stop, progress)
+        try:
             if not self._relaunchable():
                 raise lost
             self._call = (stop, progress)
@@ -273,13 +280,19 @@ class Attacher(NodeReporting):
                     return link
                 return self._restart(link, rejoin=True)
             except ParaViewError as exc:
-                if exc.code == "pvserver_link_waiting":
-                    # The link to the pvserver has a gap: join again in the
-                    # background, for as long as the address takes connections.
-                    self._kick(exc.message, rejoin=True)
-                raise
+                if exc.code not in _JOIN_AGAIN:
+                    raise
+                self._kick(exc.message, rejoin=True)
+                raise ParaViewError(
+                    exc.code,
+                    f"{exc.message} ParaView goes on joining it again in the "
+                    "background, with the same scenes; the live view says each try. "
+                    "Call again once it has joined.",
+                ) from exc
             finally:
                 self._call = (None, None)
+        finally:
+            self.lock.release()
 
     def _healthy(self, link: Link) -> bool:
         """Whether ``link``'s node half answers and still has its pvserver."""
@@ -295,7 +308,9 @@ class Attacher(NodeReporting):
         have gone, or the person stops it. Each try is said; there is no limit on
         how many, only on a pvserver that takes no client for ``start_stall``. A
         join whose address still takes connections waits for the link with no
-        limit at all: whatever forwards it (a relay serve) still runs."""
+        limit at all: whatever forwards it (a relay serve) still runs. A join
+        again after the pvserver connection closed is held to the same: a
+        forward rebuilt on the same port is joined once it is back."""
         wait = 2.0
         refused_since: float | None = None
         try:
@@ -308,6 +323,7 @@ class Attacher(NodeReporting):
                     )
                     return
                 relaunch["tries"] = int(relaunch.get("tries") or 0) + 1
+                relaunch.pop("next_s", None)
 
                 def said(text: str) -> None:
                     relaunch["last"] = text
@@ -326,19 +342,29 @@ class Attacher(NodeReporting):
                     if exc.code == "pvserver_lost":
                         self.ended = exc
                         return
-                    relaunch["waiting_link"] = exc.code == "pvserver_link_waiting"
+                    # Something takes a client at the address but no pvserver
+                    # answers behind it yet: whatever forwards it still runs.
+                    relaunch["waiting_link"] = exc.code in (
+                        "pvserver_link_waiting",
+                        "pvserver_join_stalled",
+                    )
                     if exc.code == "pvserver_join_failed":
                         refused_since = refused_since or time.monotonic()
                         quiet = time.monotonic() - refused_since
                         if quiet > self.settings.start_stall:
+                            again = (
+                                "ParaView's connection to its pvserver closed and it "
+                                "could not join it again"
+                                if relaunch.get("rejoin")
+                                else "ParaView's node half could not be started again"
+                            )
                             self.ended = ParaViewError(
                                 "pvserver_lost",
-                                f"ParaView's node half could not be started again: "
-                                f"the pvserver at {self.settings.pvserver} has taken "
-                                f"no client for {quiet:.0f} s, so it seems to have "
-                                "ended (its job finished, say). The scenes are saved; "
-                                "open_view on a running pvserver opens them again. "
-                                + exc.message,
+                                f"{again}: the pvserver at {self.settings.pvserver} "
+                                f"has taken no client for {quiet:.0f} s, so it seems "
+                                "to have ended (its job finished, say). The scenes are "
+                                "saved; open_view on a running pvserver opens them "
+                                "again. " + exc.message,
                             )
                             return
                     else:
@@ -357,7 +383,9 @@ class Attacher(NodeReporting):
         """Start a node half in place of one that went, through the same start,
         keeping its token and ports, and open its scenes again. A node half that
         went with its pvserver raises why instead, unless ``rejoin``: then the new
-        node half joins the pvserver again, and raises why only if that fails."""
+        node half joins the pvserver again. A join that fails raises what it said;
+        the caller tries again, since the path to a pvserver can be gone for a
+        while (its forward rebuilt) as the pvserver runs on."""
         lost: ParaViewError | None = None
         if old is not None and old.transport.alive():
             gone = self._gone(old.transport, old.folder, old.slot)
@@ -372,7 +400,7 @@ class Attacher(NodeReporting):
         try:
             link = self._attach(opening=True)
         except ParaViewError as exc:
-            if rejoin and exc.code in _JOIN_ENDED:
+            if rejoin and exc.code == "pvserver_lost":
                 said = (
                     lost.message
                     if lost is not None
@@ -380,8 +408,8 @@ class Attacher(NodeReporting):
                 )
                 raise ParaViewError(
                     "pvserver_lost",
-                    f"{said} ParaView tried to reconnect and could not, so it has "
-                    f"ended. {exc.message}",
+                    f"{said} ParaView joined it again and lost it once more, so it "
+                    f"has ended. {exc.message}",
                 ) from exc
             raise
         finally:
@@ -554,6 +582,10 @@ class Attacher(NodeReporting):
             # Its knobs hold until it ends; the next node half takes these.
             link = self._try_link(transport, folder, node, pvpython, env)
             fenced = link is None and self.fenced
+            if link is not None and opening and not self._shows(link):
+                # Its pvserver connection closed: it answers only until it ends,
+                # so a new node half joins in its place.
+                link = None
         if link is None and not opening and self.had_link:
             if node is not None and not fenced and self._matches(node, node_hash):
                 waiting = (
@@ -723,5 +755,7 @@ BEAT = 10.0
 #: How long giving a scene up waits for a check or a stopped start to let go.
 _LET_GO_WAIT = 20.0
 
-#: How joining a pvserver again fails when the pvserver has ended.
-_JOIN_ENDED = ("pvserver_join_failed", "pvserver_join_stalled", "pvserver_lost")
+#: How joining a pvserver again fails while the pvserver may still run: nothing
+#: takes a client at its address yet, or something does but no pvserver answers.
+#: Each is tried again in the background, said each try.
+_JOIN_AGAIN = ("pvserver_join_failed", "pvserver_join_stalled", "pvserver_link_waiting")

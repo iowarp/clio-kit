@@ -215,7 +215,8 @@ BRIDGE_JS = r"""
         post({ type: 'clio.paraview.drawn' });
       }, true);
     })();
-    // The pvserver went: say so in place of the picture, and stop reconnecting.
+    // The pvserver connection closed: keep the picture and tell the view, which
+    // asks the front whether ParaView joins its pvserver again or has ended.
     trame.state.watch(['clio_lost'], function (text) {
       if (!text) return;
       keepPicture();
