@@ -134,8 +134,6 @@ class Engine(
         self._quiet: dict[str, dict[str, tuple[Any, float]]] = {}
         self._seen: dict[float, float] = {}
         self._seen_scene: str | None = None
-        self._replay: int | None = None
-        self._replay_armed: str | None = None
         self.last_growth: float | None = None
         #: When growing sources were last checked, and their colours last grown
         #: (monotonic seconds).
@@ -218,7 +216,7 @@ class Engine(
         """Write the manifest and tell the view that the scene changed."""
         if self.scene is None:
             return
-        if reason not in ("growth", "replay"):
+        if reason != "growth":
             # Objects or the camera may have changed: the next followed step
             # measures the data's movement from what is shown then.
             self._framed = None
@@ -389,10 +387,7 @@ class Engine(
             time_state["index"] = 0
             return
         if time_state.get("follow_latest", True):
-            # A catch-up from the first step shows its own step while following.
-            time_state["index"] = (
-                len(steps) - 1 if self._replay is None else self._replay
-            )
+            time_state["index"] = len(steps) - 1
         index = max(0, min(int(time_state.get("index", 0)), len(steps) - 1))
         time_state["index"] = index
         self.view.ViewTime = steps[index]
@@ -413,7 +408,6 @@ class Engine(
             "latest_time": steps[-1],
             "follow_latest": scene["time"]["follow_latest"],
             "newer_steps": len(steps) - 1 - index,
-            "catching_up": self._replay is not None,
             "camera_follows": not bool(scene["view"].get("camera_held")),
         }
 
@@ -624,8 +618,6 @@ class Engine(
         steps = self.timesteps()
         if not steps:
             raise CommandError("no_time", "This scene's data has no time steps.")
-        # A chosen step ends a catch-up from the first step.
-        self._replay = self._replay_armed = None
         if latest:
             scene["time"].update(follow_latest=True, index=len(steps) - 1)
         elif time is not None:

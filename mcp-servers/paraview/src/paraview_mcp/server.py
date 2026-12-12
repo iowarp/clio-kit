@@ -53,11 +53,6 @@ VIEW_STATE = [
     },
     {"key": "newer_steps", "description": "Steps newer than the shown one."},
     {"key": "rows", "description": "A table's rows, when its chart is shown."},
-    {
-        "key": "catching_up",
-        "description": "Whether a source opened late is playing from its first step "
-        "to the latest before following it.",
-    },
     {"key": "growing", "description": "Whether the source is still being written."},
     {
         "key": "selection",
@@ -77,7 +72,7 @@ VIEW_STATE = [
 
 mcp: FastMCP = FastMCP(
     "paraview",
-    version="3.3.17",  # keep equal to mcp-server-versions.toml and SERVER_VERSION
+    version="3.3.18",  # keep equal to mcp-server-versions.toml and SERVER_VERSION
     instructions=(
         "Open, look at and measure 3D scientific data in ParaView, on this machine "
         "or on another one over SSH, and show it to the person in a live view. "

@@ -278,14 +278,9 @@ others that read the file, for the descriptor's `reader`.
 The server re-reads the reader's time list as the source grows. A view that
 follows the latest step moves to each new one; a view the person or agent moved
 to an earlier step stays there and says how many newer steps exist, until it
-follows again (`set_timestep` with `latest`). A growing source opened once it
-already has steps catches up: when a view first connects it shows the first
-step, plays forward a few steps a second (a long history is strided to about 60
-frames), then follows the latest step. The view reports `catching_up` meanwhile;
-choosing a step ends it. A view opened while another view of the node half already
-follows a growing source, or while background work has been waiting more than a
-few seconds for its turn, follows the latest step at once instead: its catch-up
-would share the node with them and slow every view. While a view follows the
+follows again (`set_timestep` with `latest`). A view opened, reopened or
+rejoined on a growing source goes straight to its latest step and follows from
+there; earlier steps stay reachable through the time controls. While a view follows the
 latest step and nobody has placed its camera, the camera is fitted again, in the
 same direction, whenever the data it shows moves by more than 2% of its size (a
 moving window, a travelling body). A camera the person turns, or the agent places
@@ -310,8 +305,8 @@ that writes the source ends, the agent calls `set_timestep` with `final` once
 (relay reports this as `bound_ended_at` on the view's serve, which it keeps up
 after the run so the person sees the end). The view reads the source once more,
 its last file included without waiting for it to settle, and stops following
-it: a view on the latest step shows the run's last step, a parked one stays
-where it is, and a catch-up ends. When the run
+it: a view on the latest step shows the run's last step, and a parked one stays
+where it is. When the run
 ends, `measure_over_time` gives the statistics of a field at every step.
 
 A growing source can be opened as soon as the run starts. While it is not there

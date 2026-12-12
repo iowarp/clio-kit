@@ -73,7 +73,6 @@ class NodeApp(CommandRoutes, GrowthWork):
         self.animating = False
         #: Whether a growth check is part way through its stages.
         self.growth_busy = False
-        self._replay: asyncio.Future[None] | None = None
         self.view: Any = None
         #: The engine view the widget shows, and the host's tone for a new one.
         self._bound_view: Any = None
@@ -130,7 +129,6 @@ class NodeApp(CommandRoutes, GrowthWork):
             clio_steps=0,
             clio_index=0,
             clio_follow=True,
-            clio_catching=False,
             clio_newer=0,
             clio_mode_note="",
             clio_theme="light",
@@ -237,14 +235,6 @@ class NodeApp(CommandRoutes, GrowthWork):
             # came back) gets a fresh picture: the scene a page that went never said
             # it drew is not waited for, and a remote stream that page left is reset.
             asyncio.get_running_loop().call_later(PAGE_FRESH, self._new_page)
-            # A scene's catch-up runs once, for its first viewer; a view that opens
-            # later shows the step the others show.
-            if self.sockets > 1:
-                self.engine.disarm_replay()
-            elif self.engine.replay_armed and (
-                self._replay is None or self._replay.done()
-            ):
-                self._replay = asyncio.ensure_future(self._replaying())
         # The view frames trame from a sandboxed, opaque-origin page, so its
         # module scripts and fetches are cross-origin.
         cross_origin = not request.path.startswith("/clio/") and not websocket
@@ -373,7 +363,6 @@ class NodeApp(CommandRoutes, GrowthWork):
         state.clio_steps = time_state.get("steps", 0)
         state.clio_index = time_state.get("index", 0)
         state.clio_follow = time_state.get("follow_latest", True)
-        state.clio_catching = time_state.get("catching_up", False)
         state.clio_newer = time_state.get(
             "newer_steps", time_state.get("newer_rows", 0)
         )
@@ -383,7 +372,7 @@ class NodeApp(CommandRoutes, GrowthWork):
             with LEDGER.phase("picture"):
                 self._update_view()
         moved = reason in ("open_view", "fit_camera", "set_camera", "rollback") or (
-            reason in ("growth", "replay") and engine.reframed
+            reason == "growth" and engine.reframed
         )
         if moved and self.view is not None:
             self.view.push_camera()

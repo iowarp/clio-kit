@@ -15,10 +15,8 @@ view parked on a step stays there and reports how many newer steps exist.
 ``steps`` lists the steps with when each was first seen, so a caller can report
 each new one.
 
-A growing source opened once it already has steps catches up: when a view
-first connects, it shows the first step, plays forward a few steps a second,
-then follows the latest step. While it catches up the view still counts as
-following; a step chosen by the person or the agent ends the catch-up.
+A view opened or reopened on a growing source goes straight to its latest step
+and follows from there; earlier steps stay reachable through the time controls.
 """
 
 from __future__ import annotations
@@ -37,16 +35,6 @@ from .errors import CommandError
 from .held import LEDGER
 from .pool import Readers
 
-#: A late-opened growing source's catch-up: seconds its first step is held, then
-#: seconds per later step; a longer history is strided to about REPLAY_STEPS.
-REPLAY_HOLD = 2.0
-REPLAY_SECONDS = 0.25
-REPLAY_STEPS = 60
-#: Seconds a catch-up waits for a view that went away before it jumps to the latest.
-REPLAY_ALONE = 10.0
-#: Seconds a catch-up step may take to show before the link counts as too slow to
-#: replay at a watchable pace, and the catch-up goes to the latest step.
-REPLAY_SLOW = 3.0
 #: Seconds at least between two growths of a followed source's colour maps when its
 #: data is on a joined pvserver: each measures the new step there, several round
 #: trips over what may be a slow link, while steps can land every few seconds.
@@ -232,8 +220,6 @@ class SourceGrowth:
     _quiet: dict[str, dict[str, tuple[Any, float]]]
     _seen: dict[float, float]
     _seen_scene: str | None
-    _replay: int | None
-    _replay_armed: str | None
     #: Set while the source is read once more after its run ended: every file is
     #: final, so none waits to settle (``source_ended``).
     _ended_read: bool = False
@@ -696,61 +682,11 @@ class SourceGrowth:
             self._growth[item["id"]] = usable
         return True
 
-    # -- catching up from the first step ---------------------------------------
-    def arm_replay(self) -> None:
-        """A growing source just opened catches up when a view first connects."""
-        scene = self.scene
-        self._replay = None
-        growing = scene is not None and (scene.get("dataset") or {}).get("growing")
-        self._replay_armed = scene["scene"] if scene is not None and growing else None
-
-    @property
-    def replay_armed(self) -> bool:
-        return self._replay_armed is not None
-
-    def disarm_replay(self) -> None:
-        """A view opened while others watch: no catch-up, which would move theirs."""
-        self._replay_armed = None
-
-    def start_replay(self) -> bool:
-        """Show the first step of an armed source; the view still follows."""
-        scene = self.scene
-        armed, self._replay_armed = self._replay_armed, None
-        if scene is None or armed != scene["scene"] or self._replay is not None:
-            return False
-        if not scene["time"].get("follow_latest", True) or len(self.timesteps()) < 2:
-            return False
-        self.activate()
-        self._replay = 0
-        self.prime_frame()
-        self._apply_time(scene)
-        self.reframed = self.follow_frame()
-        self.commit("replay")
-        return True
-
-    def replay_tick(self, finish: bool = False) -> bool:
-        """Move a catch-up forward; at the latest step, or with ``finish``, it ends
-        and the view follows the latest step. Returns whether it goes on."""
-        scene = self.scene
-        if self._replay is None or scene is None:
-            self._replay = None
-            return False
-        steps = len(self.timesteps())
-        stride = max(1, -(-(steps - 1) // REPLAY_STEPS))
-        index = self._replay + stride
-        self._replay = None if finish or index >= steps - 1 else index
-        self.activate()
-        self.prime_frame()
-        self._apply_time(scene)
-        self.reframed = self.follow_frame()
-        self.commit("replay")
-        return self._replay is not None
-
     def source_ended(self, scene: dict[str, Any]) -> None:
         """The run writing a growing source has ended: read it once more, its last
         file included (no file is still being written), and stop following it. A
-        catch-up from the first step ends; a view following the latest step shows
-        the run's last step, and a view the person parked stays where it is."""
+        view following the latest step shows the run's last step, and a view the
+        person parked stays where it is."""
         dataset = scene.get("dataset") or {}
         if dataset.get("growing"):
             self._ended_read = True
@@ -759,7 +695,6 @@ class SourceGrowth:
             finally:
                 self._ended_read = False
             dataset["growing"] = False
-        self._replay = self._replay_armed = None
 
     def cmd_steps(self, after: int = 0, check: bool = True) -> dict[str, Any]:
         """The scene's time steps from index ``after`` on, each with when it was first

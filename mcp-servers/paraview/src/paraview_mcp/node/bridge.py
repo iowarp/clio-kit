@@ -76,29 +76,41 @@ BRIDGE_JS = r"""
       if (!source) return;
       var rect = source.getBoundingClientRect();
       if (rect.width < 10 || rect.height < 10) return;
+      // The picture at its own pixel size (an img's natural size, a canvas's buffer),
+      // fitted in its box as the page shows it (letterboxed, not stretched).
+      var natural = [source.naturalWidth || source.width || rect.width,
+        source.naturalHeight || source.height || rect.height];
+      var fit = Math.min(rect.width / natural[0], rect.height / natural[1]);
+      var shown = [natural[0] * fit, natural[1] * fit];
+      var at = [rect.left + (rect.width - shown[0]) / 2, rect.top + (rect.height - shown[1]) / 2];
+      // The copy is of the whole page, the picture where the page shows it and the
+      // rest in the page's colour, so the view lays it where this page was: the
+      // front's copy, shown by a view loaded again, sits there too.
+      var page = [document.documentElement.clientWidth || window.innerWidth,
+        document.documentElement.clientHeight || window.innerHeight];
+      var scale = 1 / fit;
+      var background = getComputedStyle(document.body).backgroundColor || 'transparent';
       var copy = document.createElement('canvas');
-      // At the picture's own pixel size (an img's natural size, a canvas's buffer):
-      // it may be letterboxed in its box, so it is fitted the same way rather than
-      // stretched to the box.
-      copy.width = source.naturalWidth || source.width
-        || Math.round(rect.width * (window.devicePixelRatio || 1));
-      copy.height = source.naturalHeight || source.height
-        || Math.round(rect.height * (window.devicePixelRatio || 1));
-      try { copy.getContext('2d').drawImage(source, 0, 0, copy.width, copy.height); } catch (e) { return; }
-      copy.style.cssText = 'position:absolute;left:' + rect.left + 'px;top:' + rect.top + 'px;width:'
-        + rect.width + 'px;height:' + rect.height + 'px;object-fit:contain';
+      copy.width = Math.round(page[0] * scale);
+      copy.height = Math.round(page[1] * scale);
+      try {
+        var context = copy.getContext('2d');
+        context.fillStyle = background;
+        context.fillRect(0, 0, copy.width, copy.height);
+        context.drawImage(source, at[0] * scale, at[1] * scale, natural[0], natural[1]);
+      } catch (e) { return; }
+      copy.style.cssText = 'position:absolute;left:0;top:0;width:' + page[0] + 'px;height:'
+        + page[1] + 'px';
       var cover = document.createElement('div');
       cover.id = 'clio-kept-picture';
-      cover.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:'
-        + (getComputedStyle(document.body).backgroundColor || 'transparent');
+      cover.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:' + background;
       cover.appendChild(copy);
       document.body.appendChild(cover);
       // The view page keeps it too: a reload of this page, or a page that cannot
       // load once ParaView is gone, would drop the copy laid over it here.
       try {
         post({ type: 'clio.paraview.picture', url: copy.toDataURL('image/png'),
-          left: rect.left, top: rect.top, width: rect.width, height: rect.height,
-          background: cover.style.background });
+          left: 0, top: 0, width: page[0], height: page[1], background: background });
       } catch (e) { /* a picture that cannot be read stays in this page only */ }
     }
     function linkDown() {

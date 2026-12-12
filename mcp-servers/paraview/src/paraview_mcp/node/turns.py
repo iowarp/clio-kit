@@ -27,10 +27,6 @@ TURN_SLOW = 30.0
 #: and loading pages get in however long the gap (background work skips its turn for
 #: them), so a gap as long as the work only made every other view wait twice as long.
 TURN_GAP = 2.0
-#: How many of the latest turn waits say whether the node is busy.
-TURN_RECENT = 6
-#: Seconds a view counts as following after its last look at a growing source.
-FOLLOWING_SECONDS = 60.0
 #: Seconds the browser has to say it drew a scene it was sent before the next one
 #: goes anyway (a page that went, a bundle that cannot say).
 SCENE_WAIT = 60.0
@@ -67,13 +63,6 @@ class Shared:
     queue: deque[object] = field(default_factory=deque)
     #: Whether the last turn taken was a page's picture.
     last_picture: bool = False
-    #: The latest turn waits, in seconds.
-    recent_waits: deque[float] = field(
-        default_factory=lambda: deque(maxlen=TURN_RECENT)
-    )
-    #: Views following a growing source with a page open, by view, with when they
-    #: last looked at it.
-    following: dict[int, float] = field(default_factory=dict)
     #: Views whose page is loading, or connected and not yet drawn, with since when:
     #: background work holds for them (PAGE_DUE at most), so a page that a resize or
     #: a host remount reloaded links and draws at once rather than behind every
@@ -95,11 +84,11 @@ class Shared:
         return any(now - since < PAGE_DUE for since in self.pages_due.values())
 
     async def turn(self) -> float:
-        """Wait for background work's turn: every view's follow and catch-up share
-        the loop, so each leaves it free for a while after its work (TURN_GAP at
-        most), and commands and pages get in however many views are open. Turns go
-        in the order they were asked for, so one view's catch-up cannot keep another
-        view's follow waiting; a page's picture goes ahead (``picture_turn``).
+        """Wait for background work's turn: every view's follow shares the loop, so
+        each leaves it free for a while after its work (TURN_GAP at most), and
+        commands and pages get in however many views are open. Turns go in the
+        order they were asked for, so one view's follow cannot keep another
+        view's waiting; a page's picture goes ahead (``picture_turn``).
         Returns the seconds it waited."""
         me = object()
         self.queue.append(me)
@@ -117,7 +106,6 @@ class Shared:
                             f"background work waited {waited:.0f} s for its turn",
                             flush=True,
                         )
-                    self.recent_waits.append(waited)
                     return waited
                 else:
                     await asyncio.sleep(TURN_POLL)
@@ -176,25 +164,3 @@ class Shared:
         answering, waited behind one pair after another."""
         now = time.monotonic()
         self.drawn_at = max(self.drawn_at, now + min(now - began, TURN_GAP))
-
-    def busy_waits(self) -> float:
-        """The average of the latest turn waits, in seconds (0 with none yet)."""
-        waits = self.recent_waits
-        return sum(waits) / len(waits) if waits else 0.0
-
-    def follows(self, view: object, on: bool) -> None:
-        """Note whether ``view`` follows a growing source with a page open."""
-        if on:
-            self.following[id(view)] = time.monotonic()
-        else:
-            self.following.pop(id(view), None)
-
-    def others_following(self, view: object) -> int:
-        """How many other views followed a growing source in the last
-        FOLLOWING_SECONDS."""
-        now = time.monotonic()
-        return sum(
-            1
-            for key, seen in self.following.items()
-            if key != id(view) and now - seen < FOLLOWING_SECONDS
-        )

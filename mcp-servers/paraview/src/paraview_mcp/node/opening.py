@@ -57,7 +57,6 @@ class SceneOpening:
     # Provided by the engine and its other parts.
     activate: Callable[[], None]
     commit: Callable[[str], None]
-    arm_replay: Callable[[], None]
     summary: Callable[..., dict[str, Any]]
     _guard: Callable[..., Any]
     _rollback: Callable[[dict[str, Any] | None], None]
@@ -123,7 +122,6 @@ class SceneOpening:
             self.scene or {}
         ).get("scene"):
             self.changes.clear()
-            self.arm_replay()
         change = describe(name, args, result, self.scene)
         if change is not None:
             self.changes.record(by, *change)

@@ -205,7 +205,7 @@ class Workbench:
         most every DESCRIBE_SECONDS. Any other change describes at once."""
         disk = getattr(self.engine, "disk", None)
         return (
-            reason in ("growth", "replay")
+            reason == "growth"
             and bool(getattr(disk, "remote", False))
             and set(self.infos)
             == {o["id"] for o in objects if o["id"] in self.engine.proxies}
