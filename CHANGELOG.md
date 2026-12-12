@@ -68,6 +68,19 @@ them. Each entry below names the setting that restores the old behaviour.
   takes lxml-html-clean 0.4.7 and copernicus takes semver 3.2.1. PyTables has
   no fixed release for its HDF5 attribute unpickling (CVE-2026-134019); pandas
   only writes HDF5, so its audit lists that advisory as reviewed.
+- **paraview 3.3.19, a view's banner is one bar at every width and in every
+  language**: while ParaView was rejoining, the "Stop reconnecting" button
+  hung below the banner and over the stage's top-left corner. The button was
+  an inline element after the words, so once the words filled the line it
+  wrapped onto a line of its own under them. The kept picture also lay under
+  the whole banner, and a host's snapshot draws pictures over boxes, so it
+  showed only the banner's top and the button seemed to hang over the
+  picture. The banner is now one flex bar: the words wrap beside the button,
+  which stays inside the bar on the right, and its own label wraps only in a
+  narrow pocket. A kept picture is cut below the bar and keeps its place, so
+  nothing overlaps it. A picture without a place (the front's copy, for a
+  view loaded again) is sized to its own fitted box rather than stretched
+  into the stage.
 - **paraview 3.3.18, a live view lands on the latest step at once and keeps
   its picture in place**: a view opened, reopened or rejoined on a growing source
   first replayed the run from step 1 at about 10 steps a second, so on a long
