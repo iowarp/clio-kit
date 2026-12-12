@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-SKILLS_VERSION = "1.5.25"
+SKILLS_VERSION = "1.10.1"
 
 
 def contents(directory: Path) -> dict[str, bytes]:

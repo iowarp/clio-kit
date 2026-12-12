@@ -122,9 +122,15 @@ def verify(
         "install-report",
         ["claude", "plugin", "install", f"{name}@clio-kit"],
     )
-    entries = json.loads(
-        suite.command("installed-components", ["claude", "plugin", "list", "--json"])
-    )
+    entries = [
+        e
+        for e in json.loads(
+            suite.command(
+                "installed-components", ["claude", "plugin", "list", "--json"]
+            )
+        )
+        if not e["id"].endswith("@builtin")
+    ]
     expected = {
         name,
         "clio-hdf5",
@@ -435,9 +441,15 @@ def verify(
             "-y",
         ],
     )
-    remaining = json.loads(
-        suite.command("remaining-components", ["claude", "plugin", "list", "--json"])
-    )
+    remaining = [
+        e
+        for e in json.loads(
+            suite.command(
+                "remaining-components", ["claude", "plugin", "list", "--json"]
+            )
+        )
+        if not e["id"].endswith("@builtin")
+    ]
     assert [e["id"] for e in remaining] == ["clio-plot@clio-kit"]
     suite.command(
         "remove-shared",

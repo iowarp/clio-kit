@@ -91,8 +91,8 @@ without Node.js and downloads only the selected skills from the release catalogu
 From your working project, use the absolute path to your CLIO checkout:
 
 ```bash
-npx skills@1.5.25 add /path/to/clio-kit --list
-npx skills@1.5.25 add /path/to/clio-kit --skill dataset-explore large-data-read storage-format --agent codex --copy
+npx skills@1.10.1 add /path/to/clio-kit --list
+npx skills@1.10.1 add /path/to/clio-kit --skill dataset-explore large-data-read storage-format --agent codex --copy
 ```
 
 Use `--agent claude-code` or `--agent antigravity` for those clients; multiple
@@ -110,14 +110,14 @@ or installs agent definitions. Continue with the MCP setup in Getting Started.
 To refresh, update your source checkout to the reviewed revision and repeat
 the same `add` command with the same agent names and `--copy`. Review local
 edits first: refreshing replaces installed files. This explicit route avoids
-`skills@1.5.25 update` leaving another agent's copied directory stale. Choose
+`skills@1.10.1 update` leaving another agent's copied directory stale. Choose
 one installer to manage each installed skill; avoid duplicating a native
 Claude plugin's skills with a separate portable installation.
 
 To remove one skill from the project, including its shared copy:
 
 ```bash
-npx skills@1.5.25 remove dataset-explore --yes
+npx skills@1.10.1 remove dataset-explore --yes
 ```
 
 Omit agent filters for complete removal; this also affects other agents reading
@@ -129,7 +129,7 @@ CI checks discovery, complete installed file contents, explicit refresh after a
 source change, and removal in temporary projects with the pinned CLI. To repeat:
 
 ```bash
-npm install --global skills@1.5.25
+npm install --global skills@1.10.1
 uv run --frozen python scripts/verify_skills_cli.py
 ```
 
