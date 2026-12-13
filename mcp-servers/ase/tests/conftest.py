@@ -1,30 +1,10 @@
-"""Shared fixtures. Slow tests (building calculator environments, real xTB/MACE runs)
-run only with ``--run-slow`` or ``ASE_MCP_RUN_SLOW=1``."""
+"""Shared fixtures: an output folder and small molecules written to disk."""
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
-
-
-def pytest_addoption(parser: pytest.Parser) -> None:
-    parser.addoption(
-        "--run-slow",
-        action="store_true",
-        default=False,
-        help="run slow tests (build xTB/MACE environments, real calculations)",
-    )
-
-
-def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
-    if config.getoption("--run-slow") or os.environ.get("ASE_MCP_RUN_SLOW") == "1":
-        return
-    skip = pytest.mark.skip(reason="slow: pass --run-slow (or ASE_MCP_RUN_SLOW=1)")
-    for item in items:
-        if "slow" in item.keywords:
-            item.add_marker(skip)
 
 
 @pytest.fixture

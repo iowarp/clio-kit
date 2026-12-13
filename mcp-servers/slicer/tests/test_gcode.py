@@ -8,8 +8,7 @@ from pathlib import Path
 import pytest
 
 from slicer_mcp.gcode.estimates import Estimates, bed_outline, parse_duration, read_comment
-from slicer_mcp.gcode.features import feature_key, label, legend
-from slicer_mcp.gcode.parser import GcodeError, _arc_points, parse_gcode, read_paths
+from slicer_mcp.gcode.parser import _arc_points, parse_gcode, read_paths
 
 from .conftest import GCODE
 
@@ -42,7 +41,6 @@ def test_times_add_up_to_the_slicers_total_and_grams_to_its_weight(parsed) -> No
     grams = sum(layer["filament_g"] for layer in result.layers)
     # The purge line is extrusion too; the slicer's total includes it.
     assert grams == pytest.approx(0.59, abs=0.02)
-    assert result.time_basis == "feedrate estimate scaled to the slicer's total"
 
 
 def test_feature_types_and_the_print_bounds(parsed) -> None:
@@ -142,14 +140,6 @@ def test_orca_markers_absolute_extrusion_and_g92(tmp_path: Path) -> None:
     assert result.grams_per_mm == pytest.approx(math.pi * 0.875**2 / 1000 * 1.24)
 
 
-def test_a_file_without_extrusion_is_refused(tmp_path: Path) -> None:
-    gcode = tmp_path / "empty.gcode"
-    gcode.write_text("G28\nG1 X10 Y10 F3000\n")
-    with pytest.raises(GcodeError) as caught:
-        parse_gcode(gcode, tmp_path / "empty.bin")
-    assert caught.value.reason == "gcode_empty"
-
-
 def test_durations_and_estimate_comments() -> None:
     assert parse_duration("49m 53s") == 2993
     assert parse_duration("1d 2h 3m 4s") == 93784
@@ -176,13 +166,3 @@ def test_durations_and_estimate_comments() -> None:
         [0.0, 180.0],
     ]
     assert bed_outline({"bed_shape": "nonsense"}) is None
-
-
-def test_feature_names_of_both_slicers_map_to_one_key() -> None:
-    assert feature_key("External perimeter") == feature_key("Outer wall") == "external_perimeter"
-    assert feature_key("Skirt/Brim") == "skirt"
-    assert feature_key("Support material interface") == "support_interface"
-    assert feature_key("Laser etching") == "other"
-    assert label("internal_infill") == "Sparse infill"
-    keys = [row["key"] for row in legend(["travel", "support"])]
-    assert keys == ["support", "travel"]

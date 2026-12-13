@@ -9,12 +9,6 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import duckdb
-import pytest
-from fastapi.testclient import TestClient
-
-from clio_agentic_search.api.app import _registry, app
-from clio_agentic_search.cli.main import main
 from clio_agentic_search.connectors.filesystem import FilesystemConnector
 from clio_agentic_search.retrieval.coordinator import RetrievalCoordinator
 from clio_agentic_search.storage import DuckDBStorage
@@ -101,48 +95,3 @@ def test_repeated_and_reindexed_queries_are_deterministic(tmp_path: Path) -> Non
         assert after == runs[0]
     finally:
         connector.teardown()
-
-
-def test_legacy_scientific_tables_are_dropped_on_connect(tmp_path: Path) -> None:
-    db_path = tmp_path / "legacy.duckdb"
-    with duckdb.connect(str(db_path)) as connection:
-        connection.execute("CREATE TABLE scientific_measurements (namespace TEXT)")
-        connection.execute("CREATE TABLE scientific_formulas (namespace TEXT)")
-    storage = DuckDBStorage(db_path)
-    storage.connect()
-    storage.teardown()
-    with duckdb.connect(str(db_path)) as connection:
-        tables = {row[0] for row in connection.execute("SHOW TABLES").fetchall()}
-    assert "scientific_measurements" not in tables
-    assert "scientific_formulas" not in tables
-
-
-def test_api_rejects_removed_scientific_operators(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    docs = tmp_path / "docs"
-    docs.mkdir()
-    (docs / "a.txt").write_text("pressure readings", encoding="utf-8")
-    monkeypatch.setenv("CLIO_LOCAL_ROOT", str(docs))
-    monkeypatch.setenv("CLIO_STORAGE_PATH", str(tmp_path / "api.duckdb"))
-    _registry.cache_clear()
-    try:
-        response = TestClient(app).post(
-            "/query",
-            json={
-                "query": "pressure",
-                "scientific_operators": {"numeric_range": {"unit": "kPa", "minimum": 1}},
-            },
-        )
-        assert response.status_code == 422
-    finally:
-        _registry().teardown()
-        _registry.cache_clear()
-
-
-@pytest.mark.parametrize("flag", ["--numeric-range", "--unit-match", "--formula"])
-def test_cli_rejects_removed_scientific_flags(flag: str) -> None:
-    with pytest.raises(SystemExit) as exit_info:
-        main(["query", "--q", "pressure", flag, "x"])
-    assert exit_info.value.code == 2

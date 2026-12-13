@@ -2,7 +2,7 @@
 
 [![License: BSD-3-Clause](https://img.shields.io/badge/License-BSD--3--Clause-blue.svg)](https://opensource.org/licenses/BSD-3-Clause)
 [![PyPI version](https://img.shields.io/pypi/v/clio-kit.svg)](https://pypi.org/project/clio-kit/)
-[![CI](https://github.com/iowarp/clio-kit/actions/workflows/quality_control.yml/badge.svg)](https://github.com/iowarp/clio-kit/actions/workflows/quality_control.yml)
+[![CI](https://github.com/iowarp/clio-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/iowarp/clio-kit/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.11%2B-blue)](https://www.python.org/)
 
 > **Status: Experimental** — API surface and storage format may change between minor releases. Suitable for research and evaluation; not yet recommended for production workloads.
@@ -86,8 +86,8 @@ uv run mypy src/
 uv run pytest --ignore=tests/benchmarks -v
 ```
 
-CI runs these checks in the `agentic-search-*` jobs of
-`.github/workflows/quality_control.yml` whenever `clio-agentic-search/` changes,
+CI runs these checks in the `search` job of
+`.github/workflows/ci.yml` whenever `clio-agentic-search/` changes,
 and the release workflow checks its lock and audits its dependencies.
 
 ## Benchmarks

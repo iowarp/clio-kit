@@ -210,7 +210,9 @@ referenced artifact and meeting that registry's ownership requirements.
 ```bash
 uv sync --frozen --dev --extra verification
 uv run --frozen pytest -q tests
-uv run --frozen python scripts/verify_marketplace_install.py --all-servers --codex
+uv run --frozen python scripts/verify_marketplace_install.py --codex
+uv build
+uv run --frozen python scripts/verify_server_smoke.py --dist dist --output /tmp/clio-smoke
 ```
 
 Install Codex and Claude Code to run both client checks. The script builds a
@@ -221,7 +223,8 @@ skills, agents and real external plugins, then exercises actual MCP
 sessions. It launches the Go and TypeScript test fixtures through the installed
 launcher and verifies cold/warm tool results, decompression,
 independently calculated grouped means, and a plot of the transformed data.
-`--all-servers` additionally initializes every shipped scientific MCP server.
+`verify_server_smoke.py` installs the built wheel, starts every shipped MCP
+server, lists its tools and makes the real calls in `tests/smoke/<server>.toml`.
 Logs, tool responses, and generated artifacts are retained in the printed
 output directory. It does not modify the user's client configuration.
 `--skip-client` skips Claude-specific plugin checks; `--codex` independently
@@ -424,8 +427,8 @@ Remaining release and deployment limits:
 To repeat installed-wheel acceptance with the verification extra installed:
 
 ```bash
-uv run --frozen python scripts/verify_marketplace_install.py --all-servers --protocol-mode 2026-07-28 --output /tmp/clio-v2-modern
-uv run --frozen python scripts/verify_marketplace_install.py --all-servers --protocol-mode legacy --skip-client --output /tmp/clio-v2-legacy
+uv run --frozen python scripts/verify_marketplace_install.py --protocol-mode 2026-07-28 --output /tmp/clio-v2-modern
+uv run --frozen python scripts/verify_marketplace_install.py --protocol-mode legacy --skip-client --output /tmp/clio-v2-legacy
 ```
 
 Use `--skip-client` on systems without Claude Code; MCP checks require no model

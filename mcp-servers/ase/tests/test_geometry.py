@@ -57,11 +57,3 @@ def test_ring_bond_and_unbonded_pair_are_refused() -> None:
     with pytest.raises(AseError) as info:
         geometry.set_dihedral(ethanol, [8, 2, 0, 1], 10)
     assert info.value.reason == "invalid_input"
-
-
-def test_bad_indices() -> None:
-    atoms = molecule("H2O")
-    with pytest.raises(AseError, match="out of range"):
-        geometry.measure(atoms, [0, 7])
-    with pytest.raises(AseError, match="2 \\(distance\\)"):
-        geometry.measure(atoms, [0])

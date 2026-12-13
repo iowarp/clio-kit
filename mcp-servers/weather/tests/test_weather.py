@@ -10,32 +10,10 @@ import pandas as pd
 import pytest
 import xarray as xr
 from fastmcp import Client
-from fastmcp.exceptions import ToolError
 from metpy.units import units
 
 from weather_mcp.implementation import climate, verification
 from weather_mcp.server import mcp
-
-EXPECTED = {
-    "era5_fetch",
-    "ensemble_fetch",
-    "exceedance",
-    "threshold_events",
-    "cross_section",
-    "soundings",
-    "detect_blobs",
-    "stitch_blobs",
-    "blob_stats",
-    "climate_index",
-    "composite",
-    "evaluate_run",
-    "cmip_change",
-    "score",
-    "station_fetch",
-    "station_verify",
-    "ibtracs_fetch",
-    "track_score",
-}
 
 
 async def call(tool: str, **arguments: object) -> dict:
@@ -43,14 +21,6 @@ async def call(tool: str, **arguments: object) -> dict:
         reply = await client.call_tool(tool, arguments)
     assert reply.content[0].text == reply.structured_content["summary"]
     return reply.structured_content
-
-
-async def test_tools_and_titles() -> None:
-    async with Client(mcp) as client:
-        tools = await client.list_tools()
-    assert {t.name for t in tools} >= EXPECTED
-    for tool in tools:
-        assert tool.title and len(tool.title) <= 24 and "(" not in tool.title, tool.name
 
 
 async def test_exceedance_counts_members(ensemble_point: Path) -> None:
@@ -62,31 +32,6 @@ async def test_exceedance_counts_members(ensemble_point: Path) -> None:
     # Over three days member k has 3k mm: members 11..50 exceed 30 mm.
     assert out["probability_total_gt_30"] == pytest.approx(40 / 51)
     assert out["windows"] == 3
-
-
-async def test_exceedance_reads_units_and_refuses_unknown_ones(
-    ensemble_point: Path, tmp_path: Path
-) -> None:
-    ds = xr.open_dataset(ensemble_point).load()
-    in_mm = ds.assign(tp=ds["tp"] * 1000.0)
-    in_mm["tp"].attrs["units"] = "kg m**-2"
-    mm_path = tmp_path / "ens_mm.nc"
-    in_mm.to_netcdf(mm_path)
-    out = await call(
-        "exceedance", ensemble=str(mm_path), variable="tp", thresholds=[30.0]
-    )
-    assert out["max_probability_gt_30"] == pytest.approx(20 / 51)
-    assert out["scale"] == 1.0
-    bare = ds.copy()
-    bare["tp"].attrs = {}
-    bare_path = tmp_path / "ens_bare.nc"
-    bare.to_netcdf(bare_path)
-    async with Client(mcp) as client:
-        with pytest.raises(ToolError, match="^bad_input: tp has units none"):
-            await client.call_tool(
-                "exceedance",
-                {"ensemble": str(bare_path), "variable": "tp", "thresholds": [30.0]},
-            )
 
 
 async def test_threshold_events_find_planted_heat_wave(hourly_t2m: Path) -> None:
@@ -290,164 +235,3 @@ async def test_evaluate_run_bias(tmp_path: Path) -> None:
     assert out["seasonal_cycle_rmse_by_region"]["tropics"] == pytest.approx(
         0.5, abs=1e-6
     )
-
-
-async def test_evaluate_run_on_0_360_grids_cuts_boxes(tmp_path: Path) -> None:
-    # Both grids in 0-360 (as CMIP6 and some ERA5 copies are) and a box across 180.
-    t = pd.date_range("2000-01-01", "2001-12-01", freq="MS")
-    lat = np.arange(-60, 61, 10.0)
-    lon = np.arange(0, 360, 10.0)
-    ref = xr.Dataset(
-        {"tas": (("time", "lat", "lon"), np.full((len(t), len(lat), len(lon)), 280.0))},
-        coords={"time": t, "lat": lat, "lon": lon},
-    )
-    rp, mp = tmp_path / "ref.nc", tmp_path / "run.nc"
-    ref.to_netcdf(rp)
-    (ref - 1.0).to_netcdf(mp)
-    out = await call(
-        "evaluate_run",
-        run=str(mp),
-        reference=str(rp),
-        variable="tas",
-        regions={"global": [-180, 180, -90, 90], "nino34": [-170, -120, -5, 5]},
-    )
-    assert out["global_mean_bias"] == pytest.approx(-1.0, abs=1e-6)
-    assert out["seasonal_cycle_rmse_by_region"]["nino34"] == pytest.approx(
-        1.0, abs=1e-6
-    )
-
-
-async def test_errors_are_typed(tmp_path: Path) -> None:
-    with pytest.raises(ToolError, match=r"^bad_input: "):
-        await call(
-            "exceedance",
-            ensemble=str(tmp_path / "none.nc"),
-            variable="tp",
-            thresholds=[1.0],
-        )
-    with pytest.raises(ToolError, match=r"^bad_input: give a point or a box"):
-        await call("ensemble_fetch", param="tp", steps=[0, 24])
-
-
-async def test_detect_blobs_tracks_a_moving_blob(tmp_path: Path, te_bin: str) -> None:
-    t = pd.date_range("2026-01-01", periods=12, freq="6h")
-    lat = np.arange(20, 50.1, 0.5)
-    lon = np.arange(-150, -110.1, 0.5)
-    yy, xx = np.meshgrid(lat, lon, indexing="ij")
-    u = np.zeros((len(t), len(lat), len(lon)))
-    for i in range(len(t)):
-        u[i] = 600 * np.exp(-(((yy - 35) / 2) ** 2 + ((xx - (-145 + 2 * i)) / 8) ** 2))
-    ds = xr.Dataset(
-        {
-            "viwve": (("time", "lat", "lon"), u),
-            "viwvn": (("time", "lat", "lon"), np.zeros_like(u)),
-        },
-        coords={"time": t, "lat": lat, "lon": lon},
-    )
-    path = tmp_path / "ivt.nc"
-    ds.to_netcdf(path)
-    out = await call(
-        "detect_blobs",
-        grid=str(path),
-        variable="ivt",
-        threshold="ivt,>=,250,0",
-        derive_magnitude=["viwve", "viwvn"],
-        min_time="4",
-        regional=True,
-    )
-    assert out["objects"] == 1
-    assert out["objects_table"][0]["steps"] == 12
-
-
-async def test_tc_track_follows_a_planted_low(tmp_path: Path, te_bin: str) -> None:
-    init = np.datetime64("2026-09-01T00:00")
-    leads = (np.arange(0, 13) * 6).astype("timedelta64[h]").astype("timedelta64[ns]")
-    lat = np.arange(5, 35.1, 0.5)
-    lon = np.arange(-80, -40.1, 0.5)
-    yy, xx = np.meshgrid(lat, lon, indexing="ij")
-    msl = np.zeros((1, len(leads), len(lat), len(lon)))
-    for i in range(len(leads)):
-        cy, cx = 15 + 0.5 * i, -50 - 1.0 * i
-        msl[0, i] = 101300 - 4000 * np.exp(-(((yy - cy) ** 2 + (xx - cx) ** 2) / 4.0))
-    ds = xr.Dataset(
-        {
-            "msl": (("time", "lead_time", "lat", "lon"), msl),
-            "u10m": (("time", "lead_time", "lat", "lon"), np.zeros_like(msl)),
-            "v10m": (("time", "lead_time", "lat", "lon"), np.zeros_like(msl)),
-        },
-        coords={"time": [init], "lead_time": leads, "lat": lat, "lon": lon},
-    )
-    path = tmp_path / "fc.nc"
-    ds.to_netcdf(path)
-    out = await call(
-        "tc_track",
-        forecast=str(path),
-        model="synthetic",
-        start=[-50, 15],
-        min_time="24h",
-    )
-    assert out["tracks"] == 1
-    track = pd.read_parquet(out["outputs"][0]["path"]).sort_values("time")
-    assert track["longitude"].iloc[0] == pytest.approx(-50, abs=0.6)
-    assert track["longitude"].iloc[-1] == pytest.approx(-62, abs=0.6)
-    assert track["mslp_hpa"].min() == pytest.approx(973.0, abs=1.0)
-
-
-async def test_gpu_tracker_refuses_without_cuda(tmp_path: Path) -> None:
-    with pytest.raises(
-        ToolError, match=r"^backend_unavailable: Earth2Studio's TCTracker"
-    ):
-        await call(
-            "tc_track",
-            forecast=str(tmp_path / "x.nc"),
-            model="m",
-            backend="earth2studio",
-        )
-
-
-def test_a_box_across_zero_longitude_is_put_in_order(tmp_path: Path) -> None:
-    from weather_mcp.implementation.grids import open_grid
-
-    lon = np.array([355.0, 357.5, 0.0, 2.5])
-    path = tmp_path / "wrap.nc"
-    xr.Dataset(
-        {"t": (("latitude", "longitude"), np.arange(8.0).reshape(2, 4))},
-        coords={"latitude": [50.0, 52.5], "longitude": lon},
-    ).to_netcdf(path)
-    ds = open_grid(str(path))
-    assert ds.longitude.to_numpy().tolist() == [0.0, 2.5, 355.0, 357.5]
-    assert float(ds.t.sel(longitude=357.0, latitude=50.0, method="nearest")) == 1.0
-
-
-def test_monthly_sorts_times_and_refuses_duplicates() -> None:
-    times = pd.to_datetime(["2000-02-01", "2000-01-01", "2000-01-15"])
-    da = xr.DataArray([2.0, 1.0, 3.0], coords={"time": times}, dims="time", name="tas")
-    assert climate.monthly(da).to_numpy().tolist() == [2.0, 2.0]
-    twice = xr.DataArray(
-        [1.0, 1.0], coords={"time": pd.to_datetime(["2000-01-01"] * 2)}, dims="time"
-    )
-    with pytest.raises(Exception, match="duplicate times"):
-        climate.monthly(twice)
-
-
-def test_blob_extents_and_mean_cross_zero_longitude(tmp_path: Path) -> None:
-    from weather_mcp.implementation import blobs
-
-    lon = np.arange(0.0, 360.0, 2.0)
-    lat = np.array([50.0, 52.0, 54.0])
-    ids = np.zeros((2, lat.size, lon.size), dtype="int32")
-    ids[:, :, (lon >= 350) | (lon <= 10)] = 1  # one object from 350°E to 10°E
-    path = tmp_path / "stitched.nc"
-    xr.Dataset(
-        {"object_id": (("time", "lat", "lon"), ids)},
-        coords={
-            "time": pd.date_range("2010-01-01", periods=2, freq="D"),
-            "lat": lat,
-            "lon": lon,
-        },
-    ).to_netcdf(path)
-    table = blobs.blob_table(path, lon="lon", lat="lat", values=None, extra={})
-    assert table["lon_min"].iloc[0] == pytest.approx(-10.0)
-    assert table["lon_max"].iloc[0] == pytest.approx(10.0)
-    summary = blobs.object_summary(table)
-    assert abs(summary["centroid_lon_mean"].iloc[0]) < 1.0

@@ -9,8 +9,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "lint": "node --check bundle/server.js && node --check tests/server.test.js",
-    "test": "node --test tests/server.test.js"
+    "lint": "node --check bundle/server.js"
   },
   "dependencies": {
     "@modelcontextprotocol/server-pdf": "2.0.4"

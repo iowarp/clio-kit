@@ -1,0 +1,6 @@
+# A live public arXiv search for "transformer" returns a real paper with an arxiv.org/abs/ identifier.
+
+[[call]]
+tool = "search_arxiv"
+arguments = { query = "transformer", max_results = 1 }
+expect = ["arxiv.org/abs/", "returned_results"]

@@ -1,0 +1,6 @@
+# psutil reads the runner's real CPU; the counts vary by runner, so only the keys are checked.
+
+[[call]]
+tool = "get_cpu_info"
+arguments = {}
+expect = ["logical_cores", "physical_cores", "\"success\":true"]

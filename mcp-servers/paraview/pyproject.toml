@@ -45,7 +45,7 @@ testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 markers = [
-    "pvpython: needs a ParaView 6 pvpython; skipped with a typed reason when none is found",
+    "windows: runs only on Windows; Linux suites deselect it with -m 'not windows'",
 ]
 
 [tool.ruff.lint.per-file-ignores]

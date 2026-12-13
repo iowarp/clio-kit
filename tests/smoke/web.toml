@@ -1,0 +1,15 @@
+# Fetch a stable public page and extract its title, then prove the SSRF guard refuses a loopback target.
+[env]
+WEB_STATE_DIR = "{work}"
+WEB_ARTIFACTS_ROOT = "{work}"
+
+[[call]]
+tool = "fetch"
+arguments = { target = "https://example.com/" }
+expect = ["Example Domain"]
+
+[[call]]
+tool = "fetch"
+arguments = { target = "http://127.0.0.1:9/" }
+error = true
+expect = ["blocked_private_host"]

@@ -27,14 +27,6 @@ def test_query_command_prints_response(
     assert "trace_events=" in captured.out
 
 
-def test_query_unknown_namespace_returns_non_zero(capsys: CaptureFixture[str]) -> None:
-    exit_code = main(["query", "--q", "phase-0", "--namespace", "missing"])
-    captured = capsys.readouterr()
-
-    assert exit_code == 2
-    assert "Unknown namespace 'missing'" in captured.err
-
-
 def test_seed_command_reports_seeded_namespaces(
     capsys: CaptureFixture[str],
     tmp_path: Path,

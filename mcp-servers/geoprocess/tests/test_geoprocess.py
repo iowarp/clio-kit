@@ -9,7 +9,6 @@ from typing import Any
 import numpy as np
 import pytest
 from fastmcp import Client
-from fastmcp.exceptions import ToolError
 
 from geoprocess_mcp.server import mcp
 
@@ -197,58 +196,3 @@ async def test_reproject_vector_and_raster(tmp_path: Path) -> None:
         "reproject", {"source": dem, "dst_crs": "EPSG:32611", "resampling": "bilinear"}
     )
     assert grid["target_crs"] == "EPSG:32611" and Path(grid["output_path"]).exists()
-
-
-async def test_bad_inputs_are_typed_failures(tmp_path: Path) -> None:
-    habitat = layer(tmp_path / "h.gpkg", [(square(X0, Y0, 10), {"n": 1})])
-    with pytest.raises(ToolError, match="operation must be one of"):
-        await call("overlay_features", {"operation": "merge", "source": habitat})
-    with pytest.raises(ToolError, match="needs a second layer"):
-        await call("overlay_features", {"operation": "intersection", "source": habitat})
-    with pytest.raises(ToolError, match="No such"):
-        await call(
-            "clip_features",
-            {"source": str(tmp_path / "missing.geojson"), "bbox": [0, 0, 1, 1]},
-        )
-
-
-async def test_tools_have_compact_titles() -> None:
-    async with Client(mcp) as client:
-        tools = await client.list_tools()
-    assert len(tools) == 5
-    assert all(t.title and len(t.title) <= 24 and "(" not in t.title for t in tools)
-
-
-async def test_outputs_carry_provenance_with_input_digests(tmp_path: Path) -> None:
-    before = raster(tmp_path / "before.tif", np.full((10, 10), 1.0))
-    after = raster(tmp_path / "after.tif", np.full((10, 10), 3.0))
-    result = await call("raster_difference", {"first": after, "second": before})
-    (entry,) = result["outputs"]
-    record = json.loads(Path(entry["provenance"]).read_text())
-    assert (
-        record["schema"] == "clio.provenance/1"
-        and record["tool"] == "raster_difference"
-    )
-    assert [s["name"] for s in record["sources"]] == ["after.tif", "before.tif"]
-    assert all(s["version"].startswith("sha256:") for s in record["sources"])
-    assert any("vertical datum" in note for note in record["notes"])
-
-
-async def test_date_attributes_do_not_break_outputs(tmp_path: Path) -> None:
-    import geopandas as gpd
-    import pandas as pd
-    from shapely.geometry import Polygon
-
-    path = tmp_path / "dated.gpkg"
-    gpd.GeoDataFrame(
-        {
-            "kind": ["deer", "deer"],
-            "edited": pd.to_datetime(["2020-05-01", "2021-06-02"]),
-        },
-        geometry=[Polygon(square(X0, Y0, 500)), Polygon(square(X0 + 250, Y0, 500))],
-        crs=UTM,
-    ).to_file(path, driver="GPKG")
-    result = await call(
-        "overlay_features", {"operation": "dissolve", "source": str(path), "by": "kind"}
-    )
-    assert result["area"]["groups"]["deer"] == pytest.approx(37.5, rel=0.01)

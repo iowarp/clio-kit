@@ -1,0 +1,5 @@
+# Analyses a 5 x 5 tilted-plane DEM (CSV): 25 valid cells, 15 at or above 14 m with slope under 70 degrees.
+[[call]]
+tool = "dem_terrain"
+arguments = { filepath = "{work}/dem.csv", cell_size = 1.0, elevation_min = 14.0, slope_max_degrees = 70.0 }
+expect = ['"valid_cell_count":25', '"suitable_cell_count":15']

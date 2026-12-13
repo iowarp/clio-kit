@@ -1,0 +1,14 @@
+# The launcher starts the PDF server with no allowed local paths, so a committed PDF in
+# the work directory is refused by its sandbox; a public arXiv PDF (the upstream's own
+# default paper, no auth) is then read for real and starts with the %PDF- magic bytes.
+
+[[call]]
+tool = "read_pdf_bytes"
+arguments = { url = "{work}/paper.pdf", offset = 0, byteCount = 5 }
+error = true
+expect = ["Local file not in allowed list", "paper.pdf"]
+
+[[call]]
+tool = "read_pdf_bytes"
+arguments = { url = "https://arxiv.org/pdf/1706.03762", offset = 0, byteCount = 5 }
+expect = ["5 bytes at 0/", "JVBERi0"]

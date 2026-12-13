@@ -1,0 +1,15 @@
+# Offline (no service reached): a STAC search URL is classified from its shape and refused by fetch_features, and an inverted bbox is refused before any request; both are the server's own failure text.
+[env]
+CLIO_KIT_ARTIFACTS = "{work}"
+
+[[call]]
+tool = "fetch_features"
+arguments = { url = "https://earth-search.example/v1/search" }
+error = true
+expect = ["fetch_features reads ArcGIS layers and WFS; this URL looks like 'stac'"]
+
+[[call]]
+tool = "describe_geo_service"
+arguments = { url = "https://gs.example.org/geoserver/wfs", bbox = [10, 0, 5, 1] }
+error = true
+expect = ["bbox must be west < east and south < north in WGS84 degrees"]

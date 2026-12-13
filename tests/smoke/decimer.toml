@@ -1,0 +1,8 @@
+# Crops the middle half of a 120 x 80 PNG by fractions without loading the model: pixels 30,20 to 90,60, a 60 x 40 crop.
+[env]
+CLIO_KIT_ARTIFACTS = "{work}"
+
+[[call]]
+tool = "crop_image"
+arguments = { image_path = "{work}/drawing.png", box = [0.25, 0.25, 0.75, 0.75], unit = "fraction", output_dir = "{work}" }
+expect = ["left 30, top 20, right 90, bottom 60", "(60 x 40 px PNG)"]

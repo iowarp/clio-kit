@@ -1,0 +1,10 @@
+# The bundled offline Copernicus Marine catalogue resolves a product's datasets with no credentials or network.
+
+[env]
+COPERNICUS_MCP_CACHE_DIR = "{work}/cache"
+COPERNICUS_MCP_STATE_DB = "{work}/state.sqlite"
+
+[[call]]
+tool = "marine_search_datasets"
+arguments = { input = { keyword = "GLOBAL_ANALYSISFORECAST_PHY_001_024", limit = 3 } }
+expect = ["cmems_mod_glo_phy-cur_anfc_0.083deg_P1D-m", "GLOBAL_ANALYSISFORECAST_PHY_001_024", "offline"]

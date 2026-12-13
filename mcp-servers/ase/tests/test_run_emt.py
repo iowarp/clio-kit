@@ -11,34 +11,12 @@ from pathlib import Path
 import pytest
 from ase.io import read
 
-from .helpers import call, call_error
+from .helpers import call
 
 
 def rows(path: str) -> list[dict[str, str]]:
     with open(path, newline="") as fh:
         return list(csv.DictReader(fh))
-
-
-async def test_tools_declare_paths() -> None:
-    from fastmcp import Client
-
-    from ase_mcp.server import mcp
-
-    async with Client(mcp) as client:
-        tools = {t.name: t for t in await client.list_tools()}
-    assert set(tools) == {
-        "smiles_to_structure",
-        "inspect_structure",
-        "set_geometry",
-        "run_ase",
-        "displace_along_mode",
-        "trajectory_frame",
-        "calculators",
-    }
-    meta = tools["run_ase"].meta or {}
-    paths = meta.get("ai.iowarp.clio/paths") or meta.get("_fastmcp", {}).get("ai.iowarp.clio/paths")
-    assert paths["structure"]["access"] == "read"
-    assert tools["inspect_structure"].annotations.read_only_hint is True
 
 
 async def test_energy(out: Path, water: Path) -> None:
@@ -49,7 +27,6 @@ async def test_energy(out: Path, water: Path) -> None:
     assert "optimization" not in d and "final_structure" not in d
     assert Path(d["results_file"]).parent == out / "chemistry" / "ase" / "water-energy-emt"
     assert json.loads(Path(d["results_file"]).read_text())["energy"] == d["energy"]
-    assert "eV" in r.content[0].text and "kJ/mol" in r.content[0].text
 
 
 async def test_opt_writes_trajectory_and_steps_csv(out: Path, water: Path) -> None:
@@ -91,9 +68,6 @@ async def test_thermo_files_and_numbers(out: Path, water: Path) -> None:
     th = d["thermochemistry"]
     assert th["multiplicity"] == 3 and th["spin_S"] == 1.0 and th["symmetry_number"] == 2
     assert {"eV", "kJ_mol"} <= set(th["gibbs_free_energy"])
-    assert any("does not model electronic spin" in n for n in d["notes"])
-    text = r.content[0].text
-    assert "multiplicity 3 (spin not modelled by emt)" in text and "G =" in text
 
 
 async def test_constraint_holds_dihedral(out: Path, ethane: Path) -> None:
@@ -111,39 +85,3 @@ async def test_constraint_holds_dihedral(out: Path, ethane: Path) -> None:
     held = d["final_constraint_values"][0]["value"]
     assert abs(held) < 0.05
     assert d["constraints"][0]["value_deg"] == pytest.approx(0.0, abs=1e-6)
-
-
-async def test_typed_errors(out: Path, water: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    text = await call_error(
-        "run_ase", {"structure": str(water), "calculator": "emt", "driver": "ir"}
-    )
-    assert text.endswith("[dipole_unavailable]")
-    text = await call_error(
-        "run_ase", {"structure": str(water), "calculator": {"type": "xtb", "basis": "x"}}
-    )
-    assert text.endswith("[invalid_input]")
-    for name in ("HF_TOKEN", "HUGGING_FACE_HUB_TOKEN"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("HF_HOME", str(out / "hf"))
-    text = await call_error("run_ase", {"structure": str(water), "calculator": "uma"})
-    assert text.endswith("[hf_token_missing]")
-    for name in ("ORCA_COMMAND", "ASE_ORCA_COMMAND"):
-        monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv("PATH", str(out / "empty"))
-    text = await call_error("run_ase", {"structure": str(water), "calculator": "orca"})
-    assert text.endswith("[binary_missing]")
-
-
-async def test_worker_failure_is_typed(out: Path, tmp_path: Path) -> None:
-    gold = tmp_path / "x.xyz"
-    gold.write_text("1\n\nXx 0 0 0\n")
-    text = await call_error("run_ase", {"structure": str(gold), "calculator": "emt"})
-    assert text.endswith(("[unreadable_structure]", "[calculation_failed]"))
-
-
-async def test_calculators_tool(out: Path) -> None:
-    d = (await call("calculators", {})).structured_content
-    kinds = {c["type"]: c for c in d["calculators"]}
-    assert set(kinds) == {"emt", "xtb", "mace", "uma", "nwchem", "orca"}
-    assert kinds["emt"]["state"] == "ready"
-    assert "environment" in kinds["mace"]

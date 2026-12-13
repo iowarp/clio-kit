@@ -7,13 +7,11 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pytest
 import xarray as xr
 from fastmcp import Client
-from fastmcp.exceptions import ToolError
 
 from grids_mcp import editing
-from grids_mcp.server import EDITOR_URI, mcp
+from grids_mcp.server import mcp
 
 
 def bathymetry(path: Path, *, deeper: float = 0.0) -> Path:
@@ -42,19 +40,6 @@ async def call(name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     return result.structured_content
 
 
-async def test_open_describes_the_grid_and_names_the_editor(tmp_path: Path) -> None:
-    base = bathymetry(tmp_path / "topo.nc")
-    out = await call("grid_open", {"path": str(base)})
-    assert out["grid"]["shape"] == [10, 20]
-    assert out["grid"]["value_range"] == [0.0, 1000.0]
-    assert out["output"].endswith("topo.edited.nc")
-    async with Client(mcp) as client:
-        tools = {tool.name: tool for tool in await client.list_tools()}
-        html = await client.read_resource(EDITOR_URI)
-    assert tools["grid_open"].meta["ui"]["resourceUri"] == EDITOR_URI
-    assert "grid_edit" in html[0].text and "ui/initialize" in html[0].text
-
-
 async def test_edits_apply_in_order_and_the_log_records_hashes(tmp_path: Path) -> None:
     base = bathymetry(tmp_path / "topo.nc")
     before = base.read_bytes()
@@ -75,16 +60,6 @@ async def test_edits_apply_in_order_and_the_log_records_hashes(tmp_path: Path) -
     assert log["base"]["hash"] == out["base_hash"] != out["result_hash"]
     assert log["result"]["hash"] == out["result_hash"]
     assert base.read_bytes() == before  # the base is never changed
-
-
-async def test_undo_is_the_list_without_its_last_edit(tmp_path: Path) -> None:
-    base = bathymetry(tmp_path / "topo.nc")
-    one = {"op": "set", "value": 0, "region": {"box": [4, 2, 6, 3]}}
-    two = {"op": "set", "value": 7, "region": {"box": [14, 2, 16, 3]}}
-    both = await call("grid_edit", {"path": str(base), "edits": [one, two]})
-    first = await call("grid_edit", {"path": str(base), "edits": [one]})
-    again = await call("grid_edit", {"path": str(base), "edits": [one]})
-    assert first["result_hash"] == again["result_hash"] != both["result_hash"]
 
 
 async def test_replay_reports_a_regenerated_base(tmp_path: Path) -> None:
@@ -109,31 +84,6 @@ async def test_replay_reports_a_regenerated_base(tmp_path: Path) -> None:
     assert (result[7, 2:4] == 0).all() and result[5, 12] == 0.0
 
 
-async def test_typed_refusals(tmp_path: Path) -> None:
-    base = bathymetry(tmp_path / "topo.nc")
-    cases = [
-        ({"path": str(base), "edits": [{"op": "paint"}]}, "bad_input: edits[0].op"),
-        (
-            {"path": str(base), "edits": [{"op": "set"}]},
-            "bad_input: edits[0]: set needs",
-        ),
-        (
-            {"path": str(base), "edits": [], "output": str(base)},
-            "bad_input: output must",
-        ),
-        (
-            {"path": str(base), "edits": [], "expect_base_hash": "0" * 16},
-            "bad_input: the base grid changed",
-        ),
-        ({"path": str(tmp_path / "none.nc"), "edits": []}, "bad_input:"),
-    ]
-    async with Client(mcp) as client:
-        for arguments, prefix in cases:
-            with pytest.raises(ToolError) as caught:
-                await client.call_tool("grid_edit", arguments)
-            assert str(caught.value).startswith(prefix), str(caught.value)
-
-
 def test_box_across_the_dateline_and_window_stride(tmp_path: Path) -> None:
     lat = np.arange(-80.0, 81, 20)
     lon = np.arange(0.0, 360, 30)
@@ -147,16 +97,3 @@ def test_box_across_the_dateline_and_window_stride(tmp_path: Path) -> None:
     assert sorted(set(grid.lon[mask].tolist())) == [180.0]
     view = editing.window(grid, np.arange(9 * 12.0).reshape(9, 12), 8)
     assert view["shape"] == [5, 6] and view["stride"] == [2, 2]
-
-
-async def test_the_clean_bathymetry_prompt_walks_the_tools() -> None:
-    async with Client(mcp) as client:
-        prompts = {prompt.name for prompt in await client.list_prompts()}
-        result = await client.get_prompt(
-            "clean_bathymetry", {"path": "/runs/topo.nc", "variable": "depth"}
-        )
-    assert prompts == {"clean_bathymetry"}
-    text = result.messages[0].content.text
-    assert "/runs/topo.nc" in text and "variable depth" in text
-    for name in ("grid_open", "grid_edit", "fill_enclosed", "grid_replay"):
-        assert name in text

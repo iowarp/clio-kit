@@ -1,0 +1,8 @@
+# GSW/TEOS-10 on one surface sample (SP 35, 10 degC, 0 dbar): Absolute Salinity 35.165 g/kg and potential density 1026.9x kg/m3 (sigma0 26.9x).
+[env]
+OCEAN_MCP_OUTPUT_DIR = "{work}/out"
+
+[[call]]
+tool = "teos10"
+arguments = { profiles = "{work}/cast.csv", buoyancy_frequency = false, output_dir = "{work}/out" }
+expect = ["TEOS-10 for 1 profiles", '"SA_range":[35.16', '"sigma0_range":[26.9']
