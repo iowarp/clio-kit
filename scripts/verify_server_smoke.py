@@ -185,6 +185,9 @@ class Smoke:
         except BaseException as exc:  # noqa: BLE001 - every failure is reported
             if isinstance(exc, KeyboardInterrupt):
                 raise
+            # Report the cause, not the TaskGroup wrapper around it.
+            while len(getattr(exc, "exceptions", ())) == 1:
+                exc = exc.exceptions[0]  # type: ignore[attr-defined]
             message = "".join(traceback.format_exception_only(exc)).strip()
             self.failures.append(f"{label}: {message}")
             self.records.append({"name": label, "passed": False, "error": message})

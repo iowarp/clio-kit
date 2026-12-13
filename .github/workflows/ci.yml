@@ -132,8 +132,9 @@ jobs:
           git config --global url.https://github.com/.insteadOf git@github.com:
           uv lock --check
           uv lock --check --directory clio-agentic-search
+          # Each server resolves for its own requires-python, not the launcher's.
           for lock in mcp-servers/*/uv.lock; do
-            uv lock --check --directory "$(dirname "$lock")"
+            env -u UV_PYTHON uv lock --check --directory "$(dirname "$lock")"
           done
       - name: Install the launcher
         run: uv sync --frozen --all-extras --dev
@@ -200,7 +201,9 @@ jobs:
             echo "No unit tests: covered by the installed-server smoke"
             exit 0
           fi
-          uv run pytest -q -m "not windows" --junitxml="$RUNNER_TEMP/junit.xml"
+          select=()
+          if grep -q '"windows:' pyproject.toml; then select=(-m "not windows"); fi
+          uv run pytest -q "${select[@]}" --junitxml="$RUNNER_TEMP/junit.xml"
           python3 ../../scripts/assert_no_skipped_tests.py "$RUNNER_TEMP/junit.xml"
       - name: Dependency audit
         working-directory: mcp-servers/${{ matrix.server }}
@@ -303,9 +306,8 @@ jobs:
         with:
           name: smoke-evidence
           path: |
-            ${{ runner.temp }}/smoke/results.json
-            ${{ runner.temp }}/smoke/logs/
-            ${{ runner.temp }}/smoke-py310/results.json
+            ${{ runner.temp }}/smoke/
+            ${{ runner.temp }}/smoke-py310/
           if-no-files-found: ignore
 
   parity:
@@ -333,7 +335,8 @@ jobs:
           git config --global url.https://github.com/.insteadOf git@github.com:
           uv sync --frozen --all-extras --dev
           log="$RUNNER_TEMP/generate.log"
-          uv run --frozen python scripts/generate_server_json.py mcp-servers | tee "$log"
+          # Servers extract on their own .python-version, not the launcher's 3.13.
+          uv run --frozen env -u UV_PYTHON python scripts/generate_server_json.py mcp-servers | tee "$log"
           if grep -Eq 'Warning:|Skipped server\.json|^Failed:' "$log"; then
             echo "::error::Every published MCP server must support live metadata extraction"
             exit 1
