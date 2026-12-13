@@ -57,6 +57,26 @@ schema-version = 1
 # with no index yet, an empty file or folder, a BP4 index with no step), and never
 # asks a stream reader that found no step for data, which ended ParaView 5.13.
 # 3.3.12 says a viewer count of 0 is read live, so the agent reads it again.
+# 3.3.13 draws a view at any panel width: a page's picture takes turns with
+# views following growing sources, and a picture of the wrong shape is redrawn.
+# 3.3.14 fits a camera nobody placed to the page's own shape, so a narrow panel
+# shows the whole dataset; a camera the person or the agent placed stays.
+# 3.3.15 joins a pvserver again when the path to it drops (a relay forward
+# rebuilt) instead of stopping its views, and ends them once it refuses.
+# 3.3.16 keeps the last picture under a rejoin with no "Connection closed" over it,
+# and an ended view tells the person its reason in plain words.
+# 3.3.17 shows only the banner and the kept picture while a view's path is down,
+# never the host's error page, and an ended view reloaded keeps its last picture.
+# 3.3.18 opens, reopens and rejoins a growing source on its latest step with no
+# catch-up through old steps, and keeps the picture where the live one was.
+# 3.3.19 lays a view's banner out as one bar at every width and in every language,
+# its button beside the words, and a kept picture sits below the bar, not under it.
+# 3.3.20 reports every terminal open failure to the host as stopped in the
+# view's own words so header, banner and model context tell one story.
+# 3.3.21 keeps ParaView's remote render threshold for growing sources on a
+# joined pvserver, measures represented geometry (not full 3D volumes behind
+# an Outline), places initial Slice filters at the data centre, and keeps the
+# last frame with plain localized wording when a run ends.
 # slicer 1.0.0 is a new server: it slices STL, 3MF and STEP models with the
 # PrusaSlicer or OrcaSlicer already installed (never downloaded) and shows the
 # toolpaths layer by layer in an MCP Apps view (ui://slicer/layers).
@@ -198,7 +218,7 @@ node-hardware = "2.3.4"
 ocean = "1.0.0"
 pandas = "2.4.2"
 parallel-sort = "2.3.4"
-paraview = "3.3.12"
+paraview = "3.3.21"
 parquet = "2.3.2"
 pdf = "1.0.0"
 plot = "2.2.9"

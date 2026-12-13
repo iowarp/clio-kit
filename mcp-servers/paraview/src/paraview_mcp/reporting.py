@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import threading
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -17,9 +18,13 @@ from .starting import gone_error
 #: Why a node half went that has it started again with its scenes.
 _RELAUNCHED = ("node_lost", "pvserver_lost")
 
+#: How often a call waiting on another that holds ParaView says so.
+_HOLD_TELL = 2.0
+
 
 class NodeReporting(NodePreparing):
-    """Mixed into the attacher: its status and description."""
+    """Mixed into the attacher: its status and description, and how a call waits
+    behind another that holds ParaView."""
 
     link: Link | None
     lock: threading.RLock
@@ -51,11 +56,7 @@ class NodeReporting(NodePreparing):
             link = self.link
             if link is None:
                 if self.ended is not None:
-                    return {
-                        "state": "lost",
-                        "code": self.ended.code,
-                        "text": self.ended.message,
-                    }
+                    return _lost(self.ended)
                 if self.had_link:
                     return {
                         "state": "lost",
@@ -63,6 +64,7 @@ class NodeReporting(NodePreparing):
                         "text": "ParaView's node half went and was not started again "
                         "(its pvserver has likely ended with its job). The scenes are "
                         "saved: open_view on a running pvserver opens them again.",
+                        "reason": {"kind": "node_stopped"},
                     }
                 return {"state": "closed", "text": "No ParaView node half is open."}
             try:
@@ -76,12 +78,13 @@ class NodeReporting(NodePreparing):
                     )
                     if self._relaunchable():
                         return self._relaunching(self._kick(gone.message, rejoin=True))
-                    return {"state": "lost", "code": gone.code, "text": gone.message}
+                    return _lost(gone)
                 if scene and scene in self.reopen:
                     return {
                         "state": "lost",
                         "code": "view_moved",
                         "text": self.reopen[scene],
+                        "reason": {"kind": "view_moved"},
                     }
                 return {"state": "running", "text": "ParaView answers."}
             except LinkError as exc:
@@ -101,9 +104,49 @@ class NodeReporting(NodePreparing):
             if gone.code in _RELAUNCHED and self._relaunchable():
                 rejoin = gone.code == "pvserver_lost"
                 return self._relaunching(self._kick(gone.message, rejoin=rejoin))
-            return {"state": "lost", "code": gone.code, "text": gone.message}
+            return _lost(gone)
         finally:
             self.lock.release()
+
+    def _hold(
+        self,
+        stop: threading.Event | None,
+        progress: Callable[[str], None] | None,
+    ) -> None:
+        """Take the lock for a call once no relaunch runs, saying while it waits.
+
+        A start, a join again with the scenes or a long step holds ParaView for as
+        long as it lasts; a call behind it waits as long (a join again that gets
+        through serves the call too), but never silently: each wait is told to
+        ``progress``, and ``stop`` (or the attacher's cancel) ends it.
+        """
+        began = time.monotonic()
+        while True:
+            if self.relaunch is None:
+                if self.lock.acquire(timeout=_HOLD_TELL):
+                    if self.relaunch is None:
+                        return
+                    self.lock.release()
+            else:
+                self.cancel.wait(_HOLD_TELL)
+            if self.cancel.is_set() or (stop is not None and stop.is_set()):
+                raise ParaViewError(
+                    "cancelled",
+                    "The call was cancelled while it waited for ParaView; nothing "
+                    "was done.",
+                )
+            tell = progress or self.progress
+            if tell is None:
+                continue
+            waited = f"Waiting {time.monotonic() - began:.0f} s for ParaView: "
+            relaunch = self.relaunch
+            if relaunch is not None:
+                tell(waited + self._relaunching(relaunch)["text"])
+            else:
+                tell(
+                    waited + "another call holds it (a start, a join or a long "
+                    "step) and this one goes on once it lets go."
+                )
 
     def describe(self) -> dict[str, Any]:
         target = self.settings.target
@@ -154,6 +197,7 @@ class NodeReporting(NodePreparing):
                 + "."
             )
         else:
+            next_s = relaunch.get("next_s")
             text = (
                 (
                     "ParaView's connection to its pvserver closed, so it is joining the "
@@ -162,14 +206,36 @@ class NodeReporting(NodePreparing):
                     else "ParaView's node half stopped while its pvserver still runs, so "
                     "it is being started again with the same scenes"
                 )
-                + (f" (try {tries})" if tries else "")
+                + (f" (try {tries}" if tries else "")
+                + (f", next in {next_s:g} s" if tries and next_s else "")
+                + (")" if tries else "")
                 + "."
             )
         if relaunch.get("last"):
             text += f" Last: {relaunch['last']}"
+        # The person sees what is under way and the try, not the agent's detail.
+        kind = (
+            "waiting_link"
+            if relaunch.get("waiting_link")
+            else "rejoining"
+            if relaunch.get("rejoin")
+            else "restarting"
+        )
         return {
             "state": "relaunching",
             "tries": tries,
             "since": relaunch.get("since"),
             "text": text,
+            "reason": {"kind": kind, "tries": tries},
         }
+
+
+def _lost(exc: ParaViewError) -> dict[str, Any]:
+    """The status of a view that ended with ``exc``: its message for the agent, and
+    its reason for the person (a plain end when it gave none)."""
+    return {
+        "state": "lost",
+        "code": exc.code,
+        "text": exc.message,
+        "reason": exc.reason or {"kind": "stopped"},
+    }

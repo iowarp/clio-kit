@@ -2,14 +2,24 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 
 class ParaViewError(Exception):
-    """A failure with a stable code and a message that says what to do."""
+    """A failure with a stable code and a message that says what to do.
 
-    def __init__(self, code: str, message: str) -> None:
+    ``reason`` is what the person is shown when it ends a live view: a ``kind``
+    and its facts (``pvserver``, ``seconds``), which the view words in the
+    person's language. The message is for the agent and says what to do next.
+    """
+
+    def __init__(
+        self, code: str, message: str, reason: dict[str, Any] | None = None
+    ) -> None:
         super().__init__(message)
         self.code = code
         self.message = message
+        self.reason = reason
 
     def __str__(self) -> str:
         return f"{self.message} [{self.code}]"

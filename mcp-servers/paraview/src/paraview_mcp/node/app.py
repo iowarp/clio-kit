@@ -73,7 +73,6 @@ class NodeApp(CommandRoutes, GrowthWork):
         self.animating = False
         #: Whether a growth check is part way through its stages.
         self.growth_busy = False
-        self._replay: asyncio.Future[None] | None = None
         self.view: Any = None
         #: The engine view the widget shows, and the host's tone for a new one.
         self._bound_view: Any = None
@@ -130,7 +129,6 @@ class NodeApp(CommandRoutes, GrowthWork):
             clio_steps=0,
             clio_index=0,
             clio_follow=True,
-            clio_catching=False,
             clio_newer=0,
             clio_mode_note="",
             clio_theme="light",
@@ -159,6 +157,7 @@ class NodeApp(CommandRoutes, GrowthWork):
             "clio_set_mode": self._ui_set_mode,
             "clio_pick": self._ui_pick,
             "clio_redraw": self._ui_redraw,
+            "clio_shape": self._ui_shape,
             "clio_drawn": self._ui_drawn,
             "clio_scene_loaded": self._ui_scene_loaded,
         }.items():
@@ -236,14 +235,6 @@ class NodeApp(CommandRoutes, GrowthWork):
             # came back) gets a fresh picture: the scene a page that went never said
             # it drew is not waited for, and a remote stream that page left is reset.
             asyncio.get_running_loop().call_later(PAGE_FRESH, self._new_page)
-            # A scene's catch-up runs once, for its first viewer; a view that opens
-            # later shows the step the others show.
-            if self.sockets > 1:
-                self.engine.disarm_replay()
-            elif self.engine.replay_armed and (
-                self._replay is None or self._replay.done()
-            ):
-                self._replay = asyncio.ensure_future(self._replaying())
         # The view frames trame from a sandboxed, opaque-origin page, so its
         # module scripts and fetches are cross-origin.
         cross_origin = not request.path.startswith("/clio/") and not websocket
@@ -297,13 +288,13 @@ class NodeApp(CommandRoutes, GrowthWork):
         }
 
     def pvserver_lost(self, reason: str) -> None:
-        """The pvserver went: nothing more is drawn, and the view says why."""
+        """The pvserver connection closed: nothing more is drawn here, and the view
+        is told what this node half saw. Whether the pvserver itself ended is not
+        known here (the path to it can drop while it runs), so the view asks the
+        front, which joins it again or says why it ended."""
         self.lost = reason
         with self.server.state:
-            self.server.state.clio_lost = (
-                f"ParaView stopped: {reason}. The scene is saved, and the agent "
-                "can open it again once the server runs."
-            )
+            self.server.state.clio_lost = f"{reason[:1].upper()}{reason[1:]}."
 
     def _went_during_call(self) -> Any:
         """A refusal when the pvserver closed while the call ran, else ``None``.
@@ -372,7 +363,6 @@ class NodeApp(CommandRoutes, GrowthWork):
         state.clio_steps = time_state.get("steps", 0)
         state.clio_index = time_state.get("index", 0)
         state.clio_follow = time_state.get("follow_latest", True)
-        state.clio_catching = time_state.get("catching_up", False)
         state.clio_newer = time_state.get(
             "newer_steps", time_state.get("newer_rows", 0)
         )
@@ -382,7 +372,7 @@ class NodeApp(CommandRoutes, GrowthWork):
             with LEDGER.phase("picture"):
                 self._update_view()
         moved = reason in ("open_view", "fit_camera", "set_camera", "rollback") or (
-            reason in ("growth", "replay") and engine.reframed
+            reason == "growth" and engine.reframed
         )
         if moved and self.view is not None:
             self.view.push_camera()
@@ -573,11 +563,12 @@ class NodeApp(CommandRoutes, GrowthWork):
         if self.lost:
             return
         if self.view is not None and self.server.state.viewMode == "remote":
+            try:
+                w, h = int(width), int(height)
+            except (TypeError, ValueError):
+                w = h = 0
+            self._page_shape(w, h)
             if fresh:
-                try:
-                    w, h = int(width), int(height)
-                except (TypeError, ValueError):
-                    w = h = 0
                 fresh_stream(self.server, self.engine.view, w, h)
                 # A page with no picture at this size (a resize) draws before any
                 # view's background work runs again.
@@ -585,6 +576,31 @@ class NodeApp(CommandRoutes, GrowthWork):
             # The picture alone: the geometry is the browser's to draw, and sending
             # it is the slow part over a slow link.
             self.view.update_image()
+
+    def _ui_shape(self, width: Any = 0, height: Any = 0) -> None:
+        """A page that draws the view in the browser has this size."""
+        if self.lost or self.view is None or self.server.state.viewMode == "remote":
+            return
+        try:
+            w, h = int(width), int(height)
+        except (TypeError, ValueError):
+            return
+        if self._page_shape(w, h):
+            self.view.push_camera()
+
+    def _page_shape(self, width: int, height: int) -> bool:
+        """Fit a camera that follows the data again for a page of another shape
+        (``CameraCommands.page_shape``). Returns whether the camera moved."""
+        if self.engine.scene is None:
+            return False
+        try:
+            moved = self.engine.page_shape(width, height)
+        except Exception as exc:  # noqa: BLE001 - the picture still goes out
+            print(f"fitting the camera to the page: {exc}", flush=True)
+            return False
+        if moved:
+            self.server.state.clio_bridge = self.bridge()
+        return moved
 
     def _ui_drawn(self, size: str = "", count: Any = 1) -> None:
         self.shared.page_drawn(self)

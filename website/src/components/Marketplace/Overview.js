@@ -23,7 +23,7 @@ const installOptions = [
   [
     'npx',
     'npx',
-    'npx skills@1.5.25 add iowarp/clio-kit --skill dataset-explore --agent codex --copy',
+    'npx skills@1.10.1 add iowarp/clio-kit --skill dataset-explore --agent codex --copy',
     <>
       Skills only, with Node.js 22.20 or newer. Use <code>--skill '*'</code> for
       every skill.

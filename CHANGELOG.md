@@ -68,6 +68,108 @@ them. Each entry below names the setting that restores the old behaviour.
   takes lxml-html-clean 0.4.7 and copernicus takes semver 3.2.1. PyTables has
   no fixed release for its HDF5 attribute unpickling (CVE-2026-134019); pandas
   only writes HDF5, so its audit lists that advisory as reviewed.
+- **paraview 3.3.21, honest slice rendering, midspan slice origin and run-ended views**:
+  `_deliver_for` no longer forces `RemoteRenderThreshold = 0.0` for growing
+  sources on a joined pvserver, and `geometry_mb()` measures each visible
+  object's represented geometry rather than counting the full 3D dataset behind
+  an `Outline`. Descriptor `Slice` views now set `SliceType.Origin` to the
+  data's centre instead of leaving it at `[0, 0, 0]`. In `view.html`, clearing
+  `serviceUrl` after a run finishes keeps the last frame and reports plainly
+  that the run ended (localized in `en`, `es`, `ja`, `el`), while a run waiting
+  for its service stays in `waiting` instead of reporting a host failure.
+- **paraview 3.3.20, terminal open failures report to the host as stopped**:
+  when the view could not open for good (no ParaView service from the host, an
+  unparseable service URL, a tool error from `open_view`, or a failed
+  `ui/initialize`), it only showed the reason in its own banner and never sent
+  `ui/update-model-context`, leaving the host header on Drawing and the model
+  context without the failure reason. Every terminal open failure now stops any
+  pending load or retry, hides the frame, and reports `link_state: "stopped"`
+  with `drawn: false` and the same English words (preserving the app's own
+  error text when present) so the header, banner and model context agree.
+- **paraview 3.3.19, a view's banner is one bar at every width and in every
+  language**: while ParaView was rejoining, the "Stop reconnecting" button
+  hung below the banner and over the stage's top-left corner. The button was
+  an inline element after the words, so once the words filled the line it
+  wrapped onto a line of its own under them. The kept picture also lay under
+  the whole banner, and a host's snapshot draws pictures over boxes, so it
+  showed only the banner's top and the button seemed to hang over the
+  picture. The banner is now one flex bar: the words wrap beside the button,
+  which stays inside the bar on the right, and its own label wraps only in a
+  narrow pocket. A kept picture is cut below the bar and keeps its place, so
+  nothing overlaps it. A picture without a place (the front's copy, for a
+  view loaded again) is sized to its own fitted box rather than stretched
+  into the stage.
+- **paraview 3.3.18, a live view lands on the latest step at once and keeps
+  its picture in place**: a view opened, reopened or rejoined on a growing source
+  first replayed the run from step 1 at about 10 steps a second, so on a long
+  series the person watched old steps for minutes. The replay was a
+  presentation feature (show the run's history when a view first connects); it
+  filled no cache and nothing depended on it. It is removed: the view goes
+  straight to the latest step and follows from there, and earlier steps stay
+  reachable through the time controls. While ParaView was rejoining, the kept
+  picture sat lower than the live one, with a dark band at its side: the
+  banner pushed the stage down, and the copy held only ParaView's canvas, not
+  the page around it. The bridge now keeps a copy of the whole page, and while
+  a picture is kept the banner lies over it, so the picture stays where the
+  live one was.
+- **paraview 3.3.17, a view whose path is down shows only its banner and
+  picture**: while ParaView's node half was being started again, the page showed
+  the host's own error under the banner ("proxy error: Cannot connect to host
+  …"). The view reloaded its frame without checking first. The host answered
+  that reload with an error document, and the frame took it in, hidden only by
+  `visibility`. A host snapshot that reads into frames then painted that text
+  over the kept picture. The view now asks for ParaView's page before loading
+  it: a refused page stays out of the frame, and view_status tells the agent
+  the HTTP status in the app's own words. When a host's error carries no CORS,
+  the front says whether ParaView is back, and the frame loads only then. A
+  rejoin, a forward that dropped, a node half that was gone and a pvserver
+  that ended all leave the same banner over the kept picture. The front also
+  keeps each view's last picture, so an ended view that is loaded again shows
+  it under its reason instead of an empty stage.
+- **paraview 3.3.16, a rejoin keeps its picture and an end says why in plain
+  words**: while the banner read "Reconnecting… (try 1)", a large "Connection
+  closed" stood over the scene. When the view's status line appeared, it
+  shortened the stage, so the page that had lost its pvserver loaded one last
+  frame at the new size. It reported that frame as a new picture, and the view
+  dropped the last picture it kept, uncovering trame's own notice. A page whose
+  link or pvserver went now reports no more pictures and hides trame's notice,
+  and the view takes that page out of the stage behind the kept picture until
+  a rejoined page draws. An ended view showed the person the agent's guidance
+  (open_view, the serve's status, guesses at the cause). view_status now gives
+  a reason with its facts, and the page words it in the person's language
+  ("The pvserver at … has accepted no connection for 138 s, so it seems to
+  have ended."); the agent's full text still goes to the host.
+- **paraview 3.3.15, a view follows its pvserver, not the run beside it**: in
+  the Wing take, every ParaView tab read "Stopped — Reconnecting" while the
+  pvserver job still ran. Relay retired its idle fleet connection, which cut
+  the forward to the pvserver for a few seconds. The node half saw its
+  pvserver connection close and told the page, which stopped the view for
+  good, so the front never tried to join again. Now the page asks the front,
+  which joins the pvserver again with the same scenes and says each try. A
+  join that finds nothing at the address is tried again until the address has
+  refused for the start-stall time (120 s by default); one whose address takes
+  connections is tried for as long as it does. A changed or cleared connector
+  still ends the view at once. A join again no longer takes over the node half
+  that lost its pvserver while it shuts down, and a tool call made during a
+  join waits with progress every 2 s instead of in silence.
+- **paraview 3.3.14, a narrow view shows the whole dataset**: at 360 px a
+  square field was cut off on the right, while at 492 px it fit. ParaView fits
+  a camera for the view's width and height at the time of the fit; the fit was
+  made at a wide size and nothing fitted it again when a narrower page showed
+  the view, so the picture kept the wide fit's height and lost its sides.
+  Automatic fits are now made at the size of the page that shows the view, and
+  a page of another shape fits a camera nobody placed again, in both remote
+  and browser rendering. A camera the person turned or the agent placed stays
+  as it was.
+- **paraview 3.3.13, a view draws at any panel width**: in the Wing take, a
+  view on a live pvserver showed "Nothing drawn" in a 492 px panel and drew
+  only once widened. A page's picture waited until no view's follow asked for
+  a turn; with several views following growing sources over a slow link one
+  always did, so a page opened at a new size never got its picture. Pictures
+  now take turns with the follow, at most one background turn apart. A
+  picture the follow pushed at the view's old size no longer counts as shown
+  when its shape differs from the panel's, so the page asks again for one
+  drawn at its own size instead of keeping a letterboxed strip.
 - **paraview 3.3.12, a viewer count of 0 says it is read live**: in the Wing 2
   take, `scene_state` read "0 viewer(s) connected" while no CLIO window showed the
   view yet, and the agent could take one such read as final. With no viewer

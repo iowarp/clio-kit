@@ -14,7 +14,7 @@ import asyncio
 import time
 from typing import TYPE_CHECKING, Any
 
-from .turns import STAGE_BREAK, TURN_POLL
+from .turns import STAGE_BREAK
 
 if TYPE_CHECKING:
     from .turns import Shared
@@ -30,8 +30,8 @@ _shared: Shared | None = None
 
 
 def give_way(shared: Shared) -> None:
-    """Draw a page's picture only once the commands that came in have started and
-    background work asking for its turn has had it, and note each picture so
+    """Draw a page's picture only once the commands that came in have started, in
+    turn with background work (``Shared.picture_turn``), and note each picture so
     background work leaves the loop free after it."""
     global _shared
     _shared = shared
@@ -93,15 +93,20 @@ async def _draw() -> None:
         # The asks a page has already sent are noted first, and commands that came
         # in start, before the picture holds the loop.
         await asyncio.sleep(STAGE_BREAK)
-        # Commands that came in go first; so does background work asking for its
-        # turn, which waits out the last picture's gap: pictures asked back to back
-        # (a drag) would otherwise keep the follow from ever getting one.
-        while _shared is not None and (_shared.waiting > 0 or _shared.queue):
-            await asyncio.sleep(TURN_POLL)
+        if _shared is None:
+            _draw_one()
+            continue
+        # Commands that came in go first; background work and pictures then take
+        # turns in the order they asked, so pictures asked back to back (a drag)
+        # cannot keep the follow from its turn, nor views following a growing
+        # source keep a page from its picture.
+        shared = _shared
+        place = await shared.picture_turn()
         began = time.monotonic()
-        _draw_one()
-        if _shared is not None:
-            _shared.drew(began)
+        try:
+            _draw_one()
+        finally:
+            shared.pictured(place, began)
 
 
 def _draw_asked() -> None:

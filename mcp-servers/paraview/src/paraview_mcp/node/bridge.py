@@ -48,6 +48,27 @@ BRIDGE_JS = r"""
     // only an empty canvas, and keeping that would tell the host a picture is there.
     var lastPicture = null;
     var localCanvas = null;
+    // Set once this page's link or its pvserver went: it draws nothing more, so a
+    // picture it still loads (the remote view refits to a frame the view's status
+    // line shortened, and the node sends one last frame) is not a new picture, and
+    // the view must not drop the kept one for it.
+    var gone = false;
+    // The view's own status line says what happens next (it joins again, or why it
+    // ended); trame's notice under the kept picture would say "closed" beside it,
+    // and a host that reads the page's text sees it through any cover.
+    function hideTrame() {
+      if (document.getElementById('clio-gone-style')) return;
+      var style = document.createElement('style');
+      style.id = 'clio-gone-style';
+      style.textContent = 'body * { visibility: hidden !important; }'
+        + ' #clio-kept-picture, #clio-kept-picture * { visibility: visible !important; }';
+      (document.head || document.documentElement).appendChild(style);
+    }
+    function pageGone() {
+      gone = true;
+      keepPicture();
+      hideTrame();
+    }
     function keepPicture() {
       if (document.getElementById('clio-kept-picture')) return;
       var source = lastPicture && lastPicture.isConnected ? lastPicture
@@ -55,33 +76,45 @@ BRIDGE_JS = r"""
       if (!source) return;
       var rect = source.getBoundingClientRect();
       if (rect.width < 10 || rect.height < 10) return;
+      // The picture at its own pixel size (an img's natural size, a canvas's buffer),
+      // fitted in its box as the page shows it (letterboxed, not stretched).
+      var natural = [source.naturalWidth || source.width || rect.width,
+        source.naturalHeight || source.height || rect.height];
+      var fit = Math.min(rect.width / natural[0], rect.height / natural[1]);
+      var shown = [natural[0] * fit, natural[1] * fit];
+      var at = [rect.left + (rect.width - shown[0]) / 2, rect.top + (rect.height - shown[1]) / 2];
+      // The copy is of the whole page, the picture where the page shows it and the
+      // rest in the page's colour, so the view lays it where this page was: the
+      // front's copy, shown by a view loaded again, sits there too.
+      var page = [document.documentElement.clientWidth || window.innerWidth,
+        document.documentElement.clientHeight || window.innerHeight];
+      var scale = 1 / fit;
+      var background = getComputedStyle(document.body).backgroundColor || 'transparent';
       var copy = document.createElement('canvas');
-      // At the picture's own pixel size (an img's natural size, a canvas's buffer):
-      // it may be letterboxed in its box, so it is fitted the same way rather than
-      // stretched to the box.
-      copy.width = source.naturalWidth || source.width
-        || Math.round(rect.width * (window.devicePixelRatio || 1));
-      copy.height = source.naturalHeight || source.height
-        || Math.round(rect.height * (window.devicePixelRatio || 1));
-      try { copy.getContext('2d').drawImage(source, 0, 0, copy.width, copy.height); } catch (e) { return; }
-      copy.style.cssText = 'position:absolute;left:' + rect.left + 'px;top:' + rect.top + 'px;width:'
-        + rect.width + 'px;height:' + rect.height + 'px;object-fit:contain';
+      copy.width = Math.round(page[0] * scale);
+      copy.height = Math.round(page[1] * scale);
+      try {
+        var context = copy.getContext('2d');
+        context.fillStyle = background;
+        context.fillRect(0, 0, copy.width, copy.height);
+        context.drawImage(source, at[0] * scale, at[1] * scale, natural[0], natural[1]);
+      } catch (e) { return; }
+      copy.style.cssText = 'position:absolute;left:0;top:0;width:' + page[0] + 'px;height:'
+        + page[1] + 'px';
       var cover = document.createElement('div');
       cover.id = 'clio-kept-picture';
-      cover.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:'
-        + (getComputedStyle(document.body).backgroundColor || 'transparent');
+      cover.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:' + background;
       cover.appendChild(copy);
       document.body.appendChild(cover);
       // The view page keeps it too: a reload of this page, or a page that cannot
       // load once ParaView is gone, would drop the copy laid over it here.
       try {
         post({ type: 'clio.paraview.picture', url: copy.toDataURL('image/png'),
-          left: rect.left, top: rect.top, width: rect.width, height: rect.height,
-          background: cover.style.background });
+          left: 0, top: 0, width: page[0], height: page[1], background: background });
       } catch (e) { /* a picture that cannot be read stays in this page only */ }
     }
     function linkDown() {
-      keepPicture();
+      pageGone();
       post({ type: 'clio.paraview.link', up: false });
     }
     var client = trame.client;
@@ -96,7 +129,7 @@ BRIDGE_JS = r"""
     window.addEventListener('vtk-scene-loaded', function (e) {
       var detail = (e && e.detail) || {};
       trame.trigger('clio_scene_loaded', [!!detail.ok, String(detail.error || '').slice(0, 300)]);
-      if (!detail.ok) return;
+      if (!detail.ok || gone) return;
       var canvas = document.querySelector('.clio-view canvas');
       if (!canvas) return;
       var first = !localCanvas;
@@ -125,6 +158,7 @@ BRIDGE_JS = r"""
     var tries = 0;
     var asking = false;
     var wanted = false;
+    var toldShape = '';
     function boxSize() {
       var box = document.querySelector('.clio-view');
       var r = box ? box.getBoundingClientRect() : null;
@@ -145,9 +179,19 @@ BRIDGE_JS = r"""
       if (asking) { wanted = true; return; }
       wanted = false;
       clearTimeout(again);
+      if (gone) return;
       var size = boxSize();
       if (size[0] < 10 || size[1] < 10 || document.hidden) return;
-      if (trame.state.get && trame.state.get('viewMode') !== 'remote') return;
+      if (trame.state.get && trame.state.get('viewMode') !== 'remote') {
+        // The browser draws with the node's camera, fitted for the shape the node
+        // knows: say this page's, once per size.
+        var key = size[0] + 'x' + size[1];
+        if (key !== toldShape) {
+          toldShape = key;
+          trame.trigger('clio_shape', [size[0], size[1]]);
+        }
+        return;
+      }
       if (trame.state.get && trame.state.get('clio_lost')) return;
       asking = true;
       Promise.resolve()
@@ -180,10 +224,15 @@ BRIDGE_JS = r"""
       if (!box) { setTimeout(watchPicture, 200); return; }
       box.addEventListener('load', function (e) {
         var img = e.target;
-        if (!img || img.tagName !== 'IMG') return;
+        if (gone || !img || img.tagName !== 'IMG') return;
         var rect = img.getBoundingClientRect();
         var size = Math.round(rect.width) + 'x' + Math.round(rect.height);
-        if (rect.width < 1 || img.naturalWidth < rect.width * 0.9) return;
+        if (rect.width < 1 || rect.height < 1 || img.naturalWidth < rect.width * 0.9) return;
+        // A picture drawn for another shape (the view's size before this page, kept
+        // by the pictures its follow sends) fills the width of a narrow, tall frame as
+        // a thin band: it is not this page's picture, so the page keeps asking.
+        var shape = (img.naturalWidth / Math.max(1, img.naturalHeight)) / (rect.width / rect.height);
+        if (shape > 1.1 || shape < 1 / 1.1) return;
         shown = true;
         lastPicture = img;
         // The node half counts the pictures its viewers really show, told at
@@ -200,13 +249,15 @@ BRIDGE_JS = r"""
         post({ type: 'clio.paraview.drawn' });
       }, true);
     })();
-    // The pvserver went: say so in place of the picture, and stop reconnecting.
+    // The pvserver connection closed: keep the picture and tell the view, which
+    // asks the front whether ParaView joins its pvserver again or has ended.
     trame.state.watch(['clio_lost'], function (text) {
       if (!text) return;
-      keepPicture();
+      pageGone();
       post({ type: 'clio.paraview.lost', text: text });
     });
     if (trame.state.get && trame.state.get('clio_lost')) {
+      pageGone();
       post({ type: 'clio.paraview.lost', text: trame.state.get('clio_lost') });
     }
   }

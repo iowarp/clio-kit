@@ -19,9 +19,9 @@ jobs:
         protocol: ["2026-07-28", "legacy"]
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
-      - uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
-          version: '0.11.28'
+          version: '0.13.15'
           python-version: '3.13'
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
@@ -33,7 +33,7 @@ jobs:
       - name: Install test tools
         run: |
           uv sync --frozen --dev --extra verification
-          npm install --global @anthropic-ai/claude-code@2.1.266 @openai/codex@0.154.0 skills@1.5.25
+          npm install --global @anthropic-ai/claude-code@2.1.346 @openai/codex@0.177.3 skills@1.10.1
       - name: Optional skills CLI compatibility
         if: matrix.protocol == '2026-07-28'
         run: uv run --frozen python scripts/verify_skills_cli.py

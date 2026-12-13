@@ -171,9 +171,9 @@ Requires Node.js 22.20.0+. From your working project:
 
 ```bash
 # All skills
-npx skills@1.5.25 add /path/to/clio-kit --skill '*' --agent codex --copy
+npx skills@1.10.1 add /path/to/clio-kit --skill '*' --agent codex --copy
 # Individual skill
-npx skills@1.5.25 add /path/to/clio-kit --skill dataset-explore --agent codex --copy
+npx skills@1.10.1 add /path/to/clio-kit --skill dataset-explore --agent codex --copy
 ```
 
 Replace `codex` with `claude-code` or `antigravity`. MCP servers require separate configuration.
@@ -490,7 +490,7 @@ distinct `not_installed` semantic, while real Spack failures remain errors.
 | **`node-hardware`** | 2.3.4 | System | System hardware information | `clio-kit mcp-server node-hardware` |
 | **`pandas`** | 2.4.2 | Data Analysis | CSV data loading and filtering | `clio-kit mcp-server pandas` |
 | **`parallel-sort`** | 2.3.4 | Computing | Large file sorting | `clio-kit mcp-server parallel-sort` |
-| **`paraview`** | 3.3.12 | Visualization | Live 3D views of scientific data, here or over SSH | `clio-kit mcp-server paraview` |
+| **`paraview`** | 3.3.21 | Visualization | Live 3D views of scientific data, here or over SSH | `clio-kit mcp-server paraview` |
 | **`parquet`** | 2.3.2 | Data I/O | Read Parquet file columns | `clio-kit mcp-server parquet` |
 | **`pdf`** | 1.0.0 | Research | Read papers in an interactive PDF viewer (runs the MCP Apps PDF server 2.0.4) | `clio-kit mcp-server pdf` |
 | **`plot`** | 2.2.9 | Visualization | Generate plots from CSV data | `clio-kit mcp-server plot` |
