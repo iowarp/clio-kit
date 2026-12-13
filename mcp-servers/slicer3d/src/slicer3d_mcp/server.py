@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import atexit
 import json
+import posixpath
 import time
 from importlib import resources
 from pathlib import Path
@@ -82,10 +83,24 @@ def _fail(exc: EngineError) -> ToolError:
     return ToolError(f"{exc.text} [{exc.code}]")
 
 
+#: The argument that names a running engine's endpoint record. A call that sets it
+#: works on the engine's machine, so its paths are that machine's.
+ENGINE_ARG = "engine"
+ENGINE_FIELD = Field(
+    description="The endpoint record of a running engine to work on, as a file on this "
+    "machine: the slicer3d-endpoint.json its service wrote on the site, downloaded "
+    "here. The paths of the call are then paths on the engine's machine. The record "
+    "holds the engine's secret: never read or print it. This server takes it into its "
+    "own folder and removes the file; keep naming the same path on later calls. Leave "
+    "out to use an engine on this machine."
+)
+
+
 def _paths(**access: str) -> dict[str, Any]:
-    """Which arguments are paths, and on which machine: this one, or the one a
-    running engine named in the endpoint record is on."""
-    where: dict[str, str] = {"machine": "local"}
+    """Which arguments are paths, and on which machine: this one, the one a call's
+    ``engine`` record reaches, or the one a running engine named in the server's own
+    endpoint record is on."""
+    where: dict[str, str] = {"machine": "local", "remote_when_set": ENGINE_ARG}
     record = config.endpoint_file()
     if record.is_file():
         try:
@@ -150,6 +165,7 @@ async def open_view(
             "free. Set it only after telling the person both numbers."
         ),
     ] = False,
+    engine: Annotated[str | None, ENGINE_FIELD] = None,
 ) -> ToolResult:
     """Load a volume and show it in a live 3D Slicer view: three slice views and a
     3D view, with the segment editor the person paints in.
@@ -166,6 +182,11 @@ async def open_view(
     def progress(done: float, total: float, message: str) -> None:
         asyncio.run_coroutine_threadsafe(ctx.report_progress(done, total or None, message), loop)
 
+    if engine:
+        try:
+            await asyncio.to_thread(_engine.attach_to, engine)
+        except EngineError as exc:
+            raise _fail(exc) from exc
     attaching = config.endpoint_file().is_file() or _engine.attached
     if not attaching:
         path = str(Path(path).expanduser().resolve())
@@ -209,7 +230,12 @@ async def open_view(
                 },
             )
         await asyncio.to_thread(_engine.ensure, progress)
-        if scene:
+        scene_dir: str | None
+        if attaching:
+            # The engine's machine keeps the scene: beside the one named, else where
+            # its service keeps scenes. This machine's folders mean nothing there.
+            scene_dir = posixpath.dirname(scene) if scene else None
+        elif scene:
             scene_dir = str(Path(scene).parent)
         else:
             scene_dir = str(config.scene_folder(path, time.strftime("%Y%m%d-%H%M%S")))
@@ -222,7 +248,9 @@ async def open_view(
     dims = opened["dimensions"]
     spacing = opened["spacing"]
     segments = status.get("segments") or []
-    kept = opened.get("scene_target") or str(Path(scene_dir) / "scene.mrb")
+    kept = opened.get("scene_target") or (
+        str(Path(scene_dir) / "scene.mrb") if scene_dir else scene
+    )
     text = (
         f"{'Showing' if opened.get('already_open') else 'Opened'} {path} in 3D Slicer on "
         f"{_engine.where}: {dims[0]} x {dims[1]} x {dims[2]} voxels, spacing "
@@ -258,9 +286,20 @@ async def open_view(
         },
         meta={
             SERVICE_META: {"port": _engine.port, "token": _engine.token},
-            REOPEN_META: {"arguments": {"path": path, "scene": kept}},
+            REOPEN_META: {"arguments": _reopen(path, kept)},
         },
     )
+
+
+def _reopen(path: str, scene: str | None) -> dict[str, Any]:
+    """What a host replays to open this view again. An engine attached through a named
+    record is named by this server's own copy of it, which outlives the named file."""
+    arguments: dict[str, Any] = {"path": path}
+    if scene:
+        arguments["scene"] = scene
+    if _engine.record_kept is not None and _engine.attached:
+        arguments[ENGINE_ARG] = str(_engine.record_kept)
+    return arguments
 
 
 @mcp.tool(
@@ -311,11 +350,17 @@ async def export_label_volume(
         str,
         Field(description="Where to write the label volume (.nrrd), on the engine's machine."),
     ],
+    engine: Annotated[str | None, ENGINE_FIELD] = None,
 ) -> ToolResult:
     """Write every segment into one label volume: an NRRD file of integer labels in
     x, y, z order, with the voxel spacing and origin in its header and the segment
     names in its `segments` field (label value to name; 0 is background). It is the
     file every later step reads."""
+    if engine:
+        try:
+            await asyncio.to_thread(_engine.attach_to, engine)
+        except EngineError as exc:
+            raise _fail(exc) from exc
     if not _engine.attached:
         path = str(Path(path).expanduser().resolve())
     answer = await _command("export", path=path)

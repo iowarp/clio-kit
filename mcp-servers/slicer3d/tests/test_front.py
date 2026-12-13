@@ -137,3 +137,161 @@ def test_state_goes_where_a_confining_host_lets_it(
     assert config.state_folder() == tmp_path / "cache" / "slicer3d-state"
     monkeypatch.delenv("CLIO_KIT_CACHE_DIR")
     assert config.state_folder().name == "slicer3d"
+
+
+# -- an engine served elsewhere, named by its endpoint record -----------------------------
+
+
+class _FakeEngine:
+    """An engine's routes on a loopback port, behind a bearer token, recording each command."""
+
+    TOKEN = "s3cret-engine-token-0123456789abcdef"
+
+    def __init__(self) -> None:
+        import http.server
+        import threading
+
+        fake = self
+        self.commands: list[dict] = []
+
+        class Routes(http.server.BaseHTTPRequestHandler):
+            def _answer(self, document: dict, status: int = 200) -> None:
+                body = json.dumps(document).encode()
+                self.send_response(status)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def _allowed(self) -> bool:
+                if self.headers.get("Authorization") == f"Bearer {fake.TOKEN}":
+                    return True
+                self._answer({"error": "A valid token is required."}, 401)
+                return False
+
+            def do_GET(self) -> None:
+                if not self._allowed():
+                    return
+                if self.path.startswith("/clio/revision"):
+                    self._answer({"revision": 1, "segments": [], "volume": {}, "saved": None})
+                else:
+                    self._answer({"pid": 1, "loaded": None, "revision": 1})
+
+            def do_POST(self) -> None:
+                if not self._allowed():
+                    return
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                fake.commands.append(body)
+                if body["op"] == "probe":
+                    result = {"bytes": 1000, "basis": "its header", "peak": 3500, "free": 10**9}
+                elif body["op"] == "open":
+                    result = {
+                        "dimensions": [4, 5, 6],
+                        "spacing": [0.1, 0.1, 0.1],
+                        "scalar_type": "unsigned short",
+                        "bytes": 240,
+                        "scene_target": "/site/state/scene/scene.mrb",
+                        "already_open": False,
+                    }
+                else:
+                    result = {
+                        "path": body.get("path"),
+                        "dimensions": [4, 5, 6],
+                        "spacing": [0.1, 0.1, 0.1],
+                        "segments": {"void": 7},
+                    }
+                self._answer({"ok": True, "revision": 1, **result})
+
+            def log_message(self, *_: object) -> None:
+                pass
+
+        self.server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Routes)
+        self.port = self.server.server_address[1]
+        threading.Thread(target=self.server.serve_forever, daemon=True).start()
+
+    def record(self, path: Path) -> Path:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(
+                {"address": f"127.0.0.1:{self.port}", "token": self.TOKEN, "where": "node07"}
+            )
+        )
+        return path
+
+    def close(self) -> None:
+        self.server.shutdown()
+        self.server.server_close()
+
+
+@pytest.fixture
+def served_engine() -> object:
+    fake = _FakeEngine()
+    yield fake
+    fake.close()
+
+
+async def test_the_path_arguments_follow_the_engine_a_call_names() -> None:
+    async with Client(server.mcp) as client:
+        tools = {tool.name: tool for tool in await client.list_tools()}
+    for name, argument in (
+        ("open_view", "path"),
+        ("open_view", "scene"),
+        ("export_label_volume", "path"),
+    ):
+        declared = tools[name].meta[server.PATHS_META][argument]
+        assert declared["machine"] == "local" and declared["remote_when_set"] == "engine"
+        assert "engine" in tools[name].input_schema["properties"]
+
+
+async def test_open_view_attaches_through_a_named_record_and_keeps_the_secret(
+    tmp_path: Path, served_engine: _FakeEngine
+) -> None:
+    named = served_engine.record(tmp_path / "workspace" / "slicer3d-endpoint.json")
+    site_path = "/mnt/data/scan/slice_0001.tif"
+    async with Client(server.mcp) as client:
+        result = await client.call_tool_mcp("open_view", {"path": site_path, "engine": str(named)})
+        again = await client.call_tool_mcp("open_view", {"path": site_path, "engine": str(named)})
+        exported = await client.call_tool_mcp(
+            "export_label_volume", {"path": "/mnt/data/out/labels.nrrd", "engine": str(named)}
+        )
+    assert not result.is_error, result.content[0].text
+    assert not again.is_error, again.content[0].text
+    kept = tmp_path / "state" / "attached" / "endpoint.json"
+    # The secret is in one place: the server's own folder. The named file is gone.
+    assert not named.exists() and json.loads(kept.read_text())["token"] == served_engine.TOKEN
+    # The site's paths reach the engine as they were given, and the scene stays on the site.
+    opened = [command for command in served_engine.commands if command["op"] == "open"]
+    assert opened[0]["path"] == site_path and opened[0]["scene_dir"] is None
+    export = [command for command in served_engine.commands if command["op"] == "export"]
+    assert export[0]["path"] == "/mnt/data/out/labels.nrrd" and not exported.is_error
+    shown = result.content[0].text + json.dumps(result.structured_content)
+    assert "node07" in shown and served_engine.TOKEN not in shown
+    # The host gets the service for its own route, and what to replay names the kept record.
+    assert result.meta[server.SERVICE_META] == {
+        "port": served_engine.port,
+        "token": served_engine.TOKEN,
+    }
+    assert result.meta[server.REOPEN_META]["arguments"] == {
+        "path": site_path,
+        "scene": "/site/state/scene/scene.mrb",
+        "engine": str(kept),
+    }
+
+
+async def test_a_replay_names_the_kept_record(tmp_path: Path, served_engine: _FakeEngine) -> None:
+    kept = served_engine.record(tmp_path / "state" / "attached" / "endpoint.json")
+    async with Client(server.mcp) as client:
+        result = await client.call_tool_mcp(
+            "open_view", {"path": "/mnt/data/scan.nrrd", "engine": str(kept)}
+        )
+    assert not result.is_error, result.content[0].text
+    assert kept.is_file(), "the server's own copy is never removed"
+
+
+async def test_a_named_record_that_is_not_there_is_a_typed_refusal(tmp_path: Path) -> None:
+    async with Client(server.mcp) as client:
+        result = await client.call_tool_mcp(
+            "open_view", {"path": "/mnt/data/scan.nrrd", "engine": str(tmp_path / "missing.json")}
+        )
+    assert result.is_error and "[endpoint_missing]" in result.content[0].text
+    assert "slicer3d-endpoint.json" in result.content[0].text

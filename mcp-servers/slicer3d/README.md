@@ -21,9 +21,9 @@ slicer; that one is [`slicer`](../slicer/README.md).
 
 | Tool | For | What it does |
 | --- | --- | --- |
-| `open_view(path)` | model, bound to the view | Attaches to or starts the engine, loads the volume, returns its size and spacing |
+| `open_view(path, engine?)` | model, bound to the view | Attaches to or starts the engine, loads the volume, returns its size and spacing |
 | `run_slicer_script(code)` | model | Runs Python on the open scene as one undo step |
-| `export_label_volume(path)` | model | Writes the segments as one label volume |
+| `export_label_volume(path, engine?)` | model | Writes the segments as one label volume |
 | `save_scene()` | model and view | Saves the scene with its segment names, returns the path |
 | `capture(view)` | model | A PNG of the axial, coronal, sagittal or 3d view |
 | `view_status(since)` | view only | Returns when the scene changes: segments, voxel counts, where the engine runs |
@@ -80,13 +80,26 @@ server cannot write is refused as `state_not_writable`.
 
 The front takes the first of these that applies, and `view_status` says which:
 
-1. **A running engine's endpoint is given to it.** A file names it:
+1. **A call names a running engine.** `open_view` and `export_label_volume`
+   take `engine`: the path, on this machine, of the endpoint record a served
+   engine wrote (`slicer3d-endpoint.json`: `{"address": "127.0.0.1:PORT",
+   "token": "...", "where": "node"}`), downloaded from where it runs. The
+   front takes the record into its own state folder (mode 0600), removes the
+   downloaded file so the secret is in one place, and attaches. The call's
+   paths are then the engine's machine's, and the tools say so to the host
+   (`remote_when_set`). Naming the same path again keeps the attachment; a
+   record that arrives at that path again (the service was restarted) replaces
+   it. An engine this server had started is stopped first, saving its scene.
+   This is how an engine served on a cluster through clio-relay is used: relay
+   forwards its port to this machine's loopback and its record already names
+   that port.
+2. **A running engine's endpoint is given to the server itself.** A file names it:
    `{"address": "127.0.0.1:PORT", "token": "..."}`, at the path in
    `SLICER3D_ENGINE_ENDPOINT` or at `endpoint.json` in the server's state
    folder. The front attaches and starts nothing. This is how an engine on a
    remote node is used: a service there runs it, its port is forwarded to this
    machine's loopback, and paths are then that node's paths.
-2. **Otherwise it starts one on this machine.**
+3. **Otherwise it starts one on this machine.**
 
 ### First use on this machine
 

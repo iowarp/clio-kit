@@ -43,6 +43,9 @@ class Engine:
         self.attached = False
         self.folder: Path | None = None
         self.seconds_to_ready: float | None = None
+        #: The endpoint record a caller named, and this server's own copy of it.
+        self.record_named: str | None = None
+        self.record_kept: Path | None = None
         self._lock = threading.Lock()
 
     # -- lifecycle ---------------------------------------------------------
@@ -68,8 +71,64 @@ class Engine:
                 return
             self._start(progress)
 
+    def attach_to(self, named: str) -> None:
+        """Attach through the endpoint record a caller named.
+
+        The record holds the engine's secret, so it is taken into this server's
+        own folder (mode 0600) and the named file is removed: the secret is then
+        in one place only. Naming the same path again, or this server's copy,
+        keeps the attachment. An engine this server started is stopped first (it
+        saves its scene): a server has one engine.
+        """
+        with self._lock:
+            kept = config.state_folder() / "attached" / "endpoint.json"
+            source = Path(named).expanduser()
+            arrives = source.is_file() and source.resolve() != kept.resolve()
+            if not arrives:
+                known = named == self.record_named or (
+                    kept.is_file() and source.resolve() == kept.resolve()
+                )
+                if not known:
+                    raise EngineError(
+                        "endpoint_missing",
+                        f"There is no engine endpoint record at {named}. An engine served on "
+                        "a site writes slicer3d-endpoint.json in its state folder there: "
+                        "download that file to this path, then call again.",
+                    )
+                self.record_kept = kept
+                if self.attached and self.port is not None:
+                    return
+            else:
+                try:
+                    kept.parent.mkdir(parents=True, exist_ok=True)
+                    data = source.read_bytes()
+                    partial = kept.with_name(kept.name + ".part")
+                    with open(
+                        os.open(partial, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb"
+                    ) as out:
+                        out.write(data)
+                    os.replace(partial, kept)
+                except OSError as exc:
+                    raise EngineError(
+                        "state_not_writable",
+                        f"The endpoint record {named} could not be taken into this server's "
+                        f"folder {kept.parent} ({exc}).",
+                    ) from exc
+                with contextlib.suppress(OSError):
+                    source.unlink()
+                self.record_named = named
+                self.record_kept = kept
+            if self.process is not None and self.process.poll() is None:
+                self.close()
+            self.process = None
+            self.attached = False
+            self.port = self.token = None
+            self._attach()
+
     def _attach(self) -> bool:
         record = config.endpoint_file()
+        if self.record_kept is not None and self.record_kept.is_file():
+            record = self.record_kept
         if not record.is_file():
             return False
         try:
@@ -97,8 +156,10 @@ class Engine:
             raise EngineError(
                 "endpoint_not_answering",
                 f"The engine endpoint {found['address']} named in {record} does not "
-                f"answer ({exc.text}). Start its service again, or remove the record "
-                "to run the engine on this machine.",
+                f"answer ({exc.text}). Check that its service is still running and its "
+                "port is still forwarded to this machine. A service that was started "
+                "again has a new endpoint record: download it and name it as engine. "
+                "To run the engine on this machine, remove the record.",
             ) from exc
         self.attached = True
         self.where = str(found.get("where") or f"a running engine at {found['address']}")
