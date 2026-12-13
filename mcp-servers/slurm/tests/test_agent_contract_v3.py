@@ -929,3 +929,27 @@ def test_array_wrapper_adds_no_lines_to_job_output(tmp_path: Any) -> None:
         if line.strip() and not line.startswith("#")
     ]
     assert commands == ["echo task $SLURM_ARRAY_TASK_ID"]
+
+
+@pytest.mark.parametrize(
+    "squeue_id",
+    ["12345_7", "12345+1", "12345_[1-10%2]", "12345_[0,4-8:2%3]", "12345_[1,3,5,...]"],
+)
+def test_pending_array_rows_do_not_fail_the_listing(squeue_id: str) -> None:
+    """squeue's compact array row is listed, but is not a lookup or cancel id."""
+    row = {"job_id": squeue_id, "state": "PENDING"}
+    with patch.object(agent_contract, "list_slurm_jobs", return_value={"jobs": [row]}):
+        assert list_jobs().jobs[0].scheduler_native_id == squeue_id
+    if "[" in squeue_id:
+        with pytest.raises(ToolError, match="scheduler-native Slurm ID"):
+            describe_job(squeue_id)
+        with pytest.raises(ToolError, match="scheduler-native Slurm ID"):
+            request_cancellation(squeue_id, confirm_job_id=squeue_id)
+
+
+@pytest.mark.parametrize("bad_id", ["12345_[]", "12345_[1-10", "12345_[1]; id", "abc"])
+def test_malformed_squeue_ids_are_refused(bad_id: str) -> None:
+    row = {"job_id": bad_id, "state": "PENDING"}
+    with patch.object(agent_contract, "list_slurm_jobs", return_value={"jobs": [row]}):
+        with pytest.raises(ToolError, match="scheduler-native Slurm ID"):
+            list_jobs()
