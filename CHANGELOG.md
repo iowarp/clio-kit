@@ -68,6 +68,13 @@ them. Each entry below names the setting that restores the old behaviour.
   takes lxml-html-clean 0.4.7 and copernicus takes semver 3.2.1. PyTables has
   no fixed release for its HDF5 attribute unpickling (CVE-2026-134019); pandas
   only writes HDF5, so its audit lists that advisory as reviewed.
+- **slurm lists queues that hold a pending array**: squeue prints an array's
+  waiting tasks as one row such as `12345_[1-10%2]`. `slurm_list` and the
+  cluster queue view refused that id and failed the whole call; they now report
+  it. Describe and cancel still take a single job id.
+- **hdf5 `--data-dir` takes effect**: the flag was read after the configuration
+  was built, so the server scanned the default directory instead. It now
+  overrides `HDF5_MCP_DATA_DIR`.
 - **paraview 3.3.21, honest slice rendering, midspan slice origin and run-ended views**:
   `_deliver_for` no longer forces `RemoteRenderThreshold = 0.0` for growing
   sources on a joined pvserver, and `geometry_mb()` measures each visible
