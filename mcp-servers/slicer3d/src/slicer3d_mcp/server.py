@@ -91,8 +91,8 @@ ENGINE_FIELD = Field(
     "machine: the slicer3d-endpoint.json its service wrote on the site, downloaded "
     "here. The paths of the call are then paths on the engine's machine. The record "
     "holds the engine's secret: never read or print it. This server takes it into its "
-    "own folder and removes the file; keep naming the same path on later calls. Leave "
-    "out to use an engine on this machine."
+    "own folder and removes the file; keep naming the same path on every later call "
+    "that has a path. The engine stays the one in use until another record is named."
 )
 
 
@@ -119,6 +119,22 @@ async def _command(op: str, **arguments: Any) -> dict[str, Any]:
         return await asyncio.to_thread(_engine.command, op, **arguments)
     except EngineError as exc:
         raise _fail(exc) from exc
+
+
+#: Slice images 3D Slicer's core has no reader for (it reads NRRD, NIfTI, MetaImage, DICOM).
+SLICE_IMAGES = {".tif", ".tiff", ".png", ".jpg", ".jpeg", ".bmp"}
+
+
+def _refuse_slice_image(path: str) -> None:
+    """A slice image is refused before any engine is asked: no engine can load it."""
+    suffix = posixpath.splitext(path.replace("\\", "/"))[1].lower()
+    if suffix in SLICE_IMAGES:
+        raise ToolError(
+            f"{path} is one slice image, and 3D Slicer's core reads volumes as NRRD, NIfTI, "
+            "MetaImage or DICOM, not as a folder of slice images. Convert the folder to one "
+            "NRRD volume with its voxel spacing, on the machine that holds it, then open "
+            "that file. [slice_images_not_read]"
+        )
 
 
 def _memory_text(found: dict[str, Any], where: str) -> str:
@@ -148,7 +164,8 @@ async def open_view(
         str,
         Field(
             description="The volume file to segment, on the machine where the engine "
-            "runs: NRRD, NIfTI, MetaImage, or one file of an image stack or DICOM series."
+            "runs: NRRD, NIfTI, MetaImage, or one file of a DICOM series. A folder of "
+            "slice images (TIFF, PNG) is not read: convert it to one NRRD volume first."
         ),
     ],
     scene: Annotated[
@@ -187,7 +204,20 @@ async def open_view(
             await asyncio.to_thread(_engine.attach_to, engine)
         except EngineError as exc:
             raise _fail(exc) from exc
-    attaching = config.endpoint_file().is_file() or _engine.attached
+    _refuse_slice_image(path)
+    detached = ""
+    if not engine and config.attached_record().is_file() and Path(path).expanduser().exists():
+        # A file of this machine, and no engine named: when the engine a caller named
+        # earlier no longer answers, the person is back to working here.
+        try:
+            await asyncio.to_thread(_engine.ensure)
+        except EngineError as exc:
+            if exc.code not in ("endpoint_not_answering", "engine_gone"):
+                raise _fail(exc) from exc
+            detached = await asyncio.to_thread(_engine.detach)
+    attaching = (
+        config.attached_record().is_file() or config.endpoint_file().is_file() or _engine.attached
+    )
     if not attaching:
         path = str(Path(path).expanduser().resolve())
         if scene:
@@ -257,6 +287,11 @@ async def open_view(
         f"{spacing[0]:g} x {spacing[1]:g} x {spacing[2]:g} mm, {opened['scalar_type']}, "
         f"{memory.gib(opened['bytes'])} in memory."
     )
+    if detached:
+        text += (
+            f" The engine named earlier ({detached or 'on another machine'}) no longer "
+            "answers, so this one runs on this machine."
+        )
     if segments:
         text += (
             " Segments: " + ", ".join(f"{s['name']} ({s['voxels']} voxels)" for s in segments) + "."
@@ -297,8 +332,8 @@ def _reopen(path: str, scene: str | None) -> dict[str, Any]:
     arguments: dict[str, Any] = {"path": path}
     if scene:
         arguments["scene"] = scene
-    if _engine.record_kept is not None and _engine.attached:
-        arguments[ENGINE_ARG] = str(_engine.record_kept)
+    if _engine.attached and config.attached_record().is_file():
+        arguments[ENGINE_ARG] = str(config.attached_record())
     return arguments
 
 

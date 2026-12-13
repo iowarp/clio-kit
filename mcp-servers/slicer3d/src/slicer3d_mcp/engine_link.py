@@ -43,9 +43,6 @@ class Engine:
         self.attached = False
         self.folder: Path | None = None
         self.seconds_to_ready: float | None = None
-        #: The endpoint record a caller named, and this server's own copy of it.
-        self.record_named: str | None = None
-        self.record_kept: Path | None = None
         self._lock = threading.Lock()
 
     # -- lifecycle ---------------------------------------------------------
@@ -76,26 +73,24 @@ class Engine:
 
         The record holds the engine's secret, so it is taken into this server's
         own folder (mode 0600) and the named file is removed: the secret is then
-        in one place only. Naming the same path again, or this server's copy,
-        keeps the attachment. An engine this server started is stopped first (it
-        saves its scene): a server has one engine.
+        in one place only. The attachment is kept until another record replaces
+        it: naming the same path again, or this server's copy, keeps it, also
+        after this server restarts. An engine this server started is stopped
+        first (it saves its scene): a server has one engine.
         """
         with self._lock:
-            kept = config.state_folder() / "attached" / "endpoint.json"
+            kept = config.attached_record()
             source = Path(named).expanduser()
             arrives = source.is_file() and source.resolve() != kept.resolve()
             if not arrives:
-                known = named == self.record_named or (
-                    kept.is_file() and source.resolve() == kept.resolve()
-                )
-                if not known:
+                same_file = kept.is_file() and source.resolve() == kept.resolve()
+                if not (same_file or (kept.is_file() and named == config.attached_name())):
                     raise EngineError(
                         "endpoint_missing",
                         f"There is no engine endpoint record at {named}. An engine served on "
                         "a site writes slicer3d-endpoint.json in its state folder there: "
                         "download that file to this path, then call again.",
                     )
-                self.record_kept = kept
                 if self.attached and self.port is not None:
                     return
             else:
@@ -108,6 +103,7 @@ class Engine:
                     ) as out:
                         out.write(data)
                     os.replace(partial, kept)
+                    kept.with_name("named.txt").write_text(named, encoding="utf-8")
                 except OSError as exc:
                     raise EngineError(
                         "state_not_writable",
@@ -116,8 +112,6 @@ class Engine:
                     ) from exc
                 with contextlib.suppress(OSError):
                     source.unlink()
-                self.record_named = named
-                self.record_kept = kept
             if self.process is not None and self.process.poll() is None:
                 self.close()
             self.process = None
@@ -125,10 +119,24 @@ class Engine:
             self.port = self.token = None
             self._attach()
 
+    def detach(self) -> str:
+        """Forget the engine a caller named, and say where it was. The next call starts
+        an engine on this machine."""
+        with self._lock:
+            was = self.where
+            for path in (config.attached_record(), config.attached_record().with_name("named.txt")):
+                with contextlib.suppress(OSError):
+                    path.unlink()
+            self.attached = False
+            self.port = self.token = None
+            self.where = ""
+            return was
+
     def _attach(self) -> bool:
-        record = config.endpoint_file()
-        if self.record_kept is not None and self.record_kept.is_file():
-            record = self.record_kept
+        # A record a caller named is kept until another replaces it; else the server's own.
+        record = config.attached_record()
+        if not record.is_file():
+            record = config.endpoint_file()
         if not record.is_file():
             return False
         try:

@@ -193,6 +193,8 @@ class _FakeEngine:
                         "scene_target": "/site/state/scene/scene.mrb",
                         "already_open": False,
                     }
+                elif body["op"] == "script":
+                    result = {"result": 1, "printed": "", "seconds": 0.0}
                 else:
                     result = {
                         "path": body.get("path"),
@@ -247,7 +249,7 @@ async def test_open_view_attaches_through_a_named_record_and_keeps_the_secret(
     tmp_path: Path, served_engine: _FakeEngine
 ) -> None:
     named = served_engine.record(tmp_path / "workspace" / "slicer3d-endpoint.json")
-    site_path = "/mnt/data/scan/slice_0001.tif"
+    site_path = "/mnt/data/scan/part.nrrd"
     async with Client(server.mcp) as client:
         result = await client.call_tool_mcp("open_view", {"path": site_path, "engine": str(named)})
         again = await client.call_tool_mcp("open_view", {"path": site_path, "engine": str(named)})
@@ -295,3 +297,56 @@ async def test_a_named_record_that_is_not_there_is_a_typed_refusal(tmp_path: Pat
         )
     assert result.is_error and "[endpoint_missing]" in result.content[0].text
     assert "slicer3d-endpoint.json" in result.content[0].text
+
+
+async def test_the_named_engine_stays_in_use_by_a_new_server(
+    tmp_path: Path, served_engine: _FakeEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named = served_engine.record(tmp_path / "workspace" / "slicer3d-endpoint.json")
+    async with Client(server.mcp) as client:
+        first = await client.call_tool_mcp(
+            "open_view", {"path": "/mnt/data/scan.nrrd", "engine": str(named)}
+        )
+    assert not first.is_error, first.content[0].text
+    # A new server process: nothing in memory, only its own folder.
+    monkeypatch.setattr(server, "_engine", Engine())
+    async with Client(server.mcp) as client:
+        script = await client.call_tool_mcp("run_slicer_script", {"code": "result = 1"})
+        again = await client.call_tool_mcp(
+            "open_view", {"path": "/mnt/data/scan.nrrd", "engine": str(named)}
+        )
+    # A call with no path works on the named engine, never on a new one started here.
+    assert [command["op"] for command in served_engine.commands].count("script") == 1
+    assert not again.is_error, again.content[0].text
+    assert not script.is_error, script.content[0].text
+    assert server._engine.attached and server._engine.process is None
+
+
+async def test_a_local_file_opens_here_once_the_named_engine_has_gone(
+    tmp_path: Path, served_engine: _FakeEngine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    named = served_engine.record(tmp_path / "workspace" / "slicer3d-endpoint.json")
+    async with Client(server.mcp) as client:
+        await client.call_tool_mcp(
+            "open_view", {"path": "/mnt/data/scan.nrrd", "engine": str(named)}
+        )
+    served_engine.close()
+    monkeypatch.setattr(server, "_engine", Engine())
+    monkeypatch.setattr(memory, "free_bytes", lambda: 10)
+    local = _header(tmp_path / "here.nrrd", 64)
+    async with Client(server.mcp) as client:
+        result = await client.call_tool_mcp("open_view", {"path": str(local)})
+    # The record is dropped and the call goes on as a local one (here: the memory report).
+    assert not config.attached_record().exists()
+    assert not result.is_error and result.structured_content["needs"] == "confirm_memory"
+
+
+@pytest.mark.parametrize(
+    "name", ["slice_0001.tif", "SLICE_0001.TIFF", "a.png", "/mnt/scan/s_0000.tif"]
+)
+async def test_a_slice_image_is_refused_before_any_engine(tmp_path: Path, name: str) -> None:
+    async with Client(server.mcp) as client:
+        result = await client.call_tool_mcp("open_view", {"path": name})
+    assert result.is_error and "[slice_images_not_read]" in result.content[0].text
+    assert "NRRD" in result.content[0].text
+    assert not (tmp_path / "cache").exists() and server._engine.process is None

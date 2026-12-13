@@ -77,6 +77,19 @@ def endpoint_file() -> Path:
     return Path(configured).expanduser() if configured else state_folder() / "endpoint.json"
 
 
+def attached_record() -> Path:
+    """This server's own copy of the endpoint record a caller named (see ``open_view``)."""
+    return state_folder() / "attached" / "endpoint.json"
+
+
+def attached_name() -> str | None:
+    """The path the caller named that record by, kept so a later call can name it again."""
+    try:
+        return attached_record().with_name("named.txt").read_text(encoding="utf-8")
+    except OSError:
+        return None
+
+
 def scene_folder(volume: str, stamp: str) -> Path:
     """A folder for one opening of one volume's scene."""
     key = hashlib.sha256(str(Path(volume)).encode()).hexdigest()[:16]

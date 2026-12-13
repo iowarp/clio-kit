@@ -21,7 +21,7 @@ slicer; that one is [`slicer`](../slicer/README.md).
 
 | Tool | For | What it does |
 | --- | --- | --- |
-| `open_view(path, engine?)` | model, bound to the view | Attaches to or starts the engine, loads the volume, returns its size and spacing |
+| `open_view(path, engine?)` | model, bound to the view | Attaches to or starts the engine, loads the volume (NRRD, NIfTI, MetaImage, DICOM; not slice images), returns its size and spacing |
 | `run_slicer_script(code)` | model | Runs Python on the open scene as one undo step |
 | `export_label_volume(path, engine?)` | model | Writes the segments as one label volume |
 | `save_scene()` | model and view | Saves the scene with its segment names, returns the path |
