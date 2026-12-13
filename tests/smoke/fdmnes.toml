@@ -1,0 +1,8 @@
+# Reads the committed real FDMNES Cu K-edge spectrum shifted to photon energy: 101 points from 8969 to 9019 eV.
+[env]
+CLIO_KIT_ARTIFACTS = "{work}"
+
+[[call]]
+tool = "read_spectrum"
+arguments = { path = "{work}/cu_conv_fdmnes.txt", energy_shift = 8979.0, output_dir = "{work}" }
+expect = ["Read 101 points", "8969 to 9019 eV"]

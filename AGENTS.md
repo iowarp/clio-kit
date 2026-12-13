@@ -66,8 +66,14 @@ uv run --frozen pytest tests -q
 uv run --frozen ruff check scripts src tests evals
 uv run --frozen ruff format --check scripts src tests evals
 uv run --frozen mypy src --ignore-missing-imports
-uv run --frozen python scripts/check_file_size.py
 ```
+
+CI (`.github/workflows/ci.yml`) is narrow and deep: one pinned ruff over the
+repository, type checks, tests that put real data through a server, and every
+published server installed from the built wheel, started and called with
+`scripts/verify_server_smoke.py` and its `tests/smoke/<server>.toml` case.
+A new server needs that case file. Do not add tests that restate the
+implementation, check constants or wording, or mock the server's work.
 
 Run a changed server's own suite from `mcp-servers/<name>/` using its own locked
 environment. For `clio-agentic-search/`, run `uv sync --locked --dev`, then

@@ -8,7 +8,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-pytest.importorskip("scipy")
 WORKER = Path(__file__).parents[1] / "src/weather_mcp/workers/earth2/worker.py"
 spec = importlib.util.spec_from_file_location("earth2_worker", WORKER)
 worker = importlib.util.module_from_spec(spec)
@@ -21,7 +20,6 @@ def test_wind_speed_is_added_from_its_components() -> None:
     u, v = np.full((2, 2), 3.0), np.full((2, 2), 4.0)
     ds = worker._fields(["u10m", "v10m"], [u, v], lat, lon)
     assert float(ds["wind_speed"].max()) == pytest.approx(5.0)
-    assert ds["wind_speed"].attrs["units"] == "m s-1"
 
 
 def test_a_curvilinear_field_is_put_on_a_regular_grid() -> None:

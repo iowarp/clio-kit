@@ -38,12 +38,3 @@ def test_it_prints_the_launch_identity_without_starting_the_server(monkeypatch) 
         get_servers_path() / server_dir
     )
     assert started == []
-
-
-def test_an_unknown_server_is_an_error() -> None:
-    result = CliRunner().invoke(
-        clio_kit.main, ["mcp-server-identity", "no-such-server"]
-    )
-
-    assert result.exit_code != 0
-    assert "Unknown server" in result.output

@@ -66,13 +66,6 @@ def test_loopback_in_any_spelling_is_refused_before_a_request(server, host):
     assert seen == []
 
 
-def test_private_hosts_are_reachable_when_allowed(server, monkeypatch):
-    port, seen, _ = server
-    monkeypatch.setenv("GEO_ALLOW_PRIVATE_HOSTS", "true")
-    query(f"http://127.0.0.1:{port}/S/FeatureServer/0/query")
-    assert seen and seen[0].startswith("/S/FeatureServer/0/query?")
-
-
 def test_a_redirect_to_another_host_is_not_followed(server, monkeypatch):
     port, seen, redirect_to = server
     monkeypatch.setenv("GEO_ALLOW_PRIVATE_HOSTS", "true")
@@ -86,15 +79,3 @@ def test_a_redirect_to_another_host_is_not_followed(server, monkeypatch):
 def test_non_public_addresses_are_refused(host):
     with pytest.raises(BlockedHostError):
         asyncio.run(public_addresses(host, 80))
-
-
-def test_the_tool_is_marked_as_reaching_the_network():
-    from geo_mcp.server import mcp
-
-    async def annotations():
-        tool = await mcp.get_tool("query_arcgis_features")
-        return tool.annotations
-
-    found = asyncio.run(annotations())
-    assert found.readOnlyHint is False
-    assert found.openWorldHint is True

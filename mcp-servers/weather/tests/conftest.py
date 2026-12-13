@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import numpy as np
@@ -136,11 +135,3 @@ def forecast_and_truth(tmp_path: Path) -> tuple[Path, Path]:
     truth.to_netcdf(tp)
     fc.to_netcdf(fp)
     return fp, tp
-
-
-@pytest.fixture
-def te_bin() -> str:
-    folder = os.environ.get("TEMPESTEXTREMES_BIN")
-    if not folder or not (Path(folder) / "DetectBlobs").is_file():
-        pytest.skip("TempestExtremes binaries not available (set TEMPESTEXTREMES_BIN)")
-    return folder

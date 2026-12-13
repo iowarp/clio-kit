@@ -1,0 +1,17 @@
+# Plots a committed 8-row CSV to PNG files under {work}: the line plot counts 8 points and the bar plot averages the repeated configurations.
+
+[[call]]
+tool = "line_plot"
+arguments = { file_path = "{work}/runs.csv", x_column = "trial", y_column = "runtime_s", output_path = "{work}/runs_line.png" }
+expect = ["runs_line.png", "\"data_points\":8", "\"plot_type\":\"line\""]
+
+[[call]]
+tool = "bar_plot"
+arguments = { file_path = "{work}/runs.csv", x_column = "configuration", y_column = "runtime_s", output_path = "{work}/runs_bar.png" }
+expect = ["runs_bar.png", "\"aggregated\":true", "\"data_points\":8"]
+
+[[call]]
+tool = "line_plot"
+arguments = { file_path = "{work}/runs.csv", x_column = "trial", y_column = "configuration", output_path = "{work}/bad.png" }
+error = true
+expect = ["'configuration' is not numeric"]

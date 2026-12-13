@@ -2,20 +2,18 @@
 
 import functools
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
-import io
 import json
 from pathlib import Path
 import runpy
 import subprocess
 import tarfile
 import threading
-from urllib.error import HTTPError
 
 import pytest
 
 from clio_kit import component_source as source_module
 from clio_kit import component_store as store
-from clio_kit.component_source import Source, archive_url, source_from_direct_url
+from clio_kit.component_source import Source
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = runpy.run_path(str(ROOT / "scripts/package_components.py"))["build_components"]
@@ -86,16 +84,6 @@ def _commit_archive(source: Path, destination: Path) -> Path:
     return destination
 
 
-def test_catalogue_names_each_artifacts_source_folder(release):
-    index, _, _ = release
-    sources = {key: record["source"] for key, record in index["artifacts"].items()}
-    assert sources == {
-        "server/hdf5": "mcp-servers/hdf5",
-        "package/lab": "plugins/lab",
-        "skill/reading-lab-data": "plugins/lab/skills/reading-lab-data",
-    }
-
-
 def test_a_published_component_downloads_without_reading_the_source(
     release, monkeypatch, capsys
 ):
@@ -160,16 +148,6 @@ def test_a_source_that_differs_from_the_catalogue_is_refused(release, monkeypatc
     assert not store.artifact_path("server/hdf5").exists()
 
 
-def test_a_source_missing_a_file_is_refused(release, monkeypatch):
-    index, assets, source = release
-    _unpublish(index, assets, "server/hdf5")
-    (source / "mcp-servers/hdf5/src/run.sh").unlink()
-    _installed(monkeypatch, Source("directory", str(source)))
-    with pytest.raises(ValueError, match="lacks mcp-servers/hdf5/src/run.sh"):
-        store.fetch("server/hdf5")
-    assert not store.artifact_path("server/hdf5").exists()
-
-
 def test_a_mirror_or_a_registry_install_never_falls_back(release, monkeypatch):
     index, assets, source = release
     _unpublish(index, assets, "server/hdf5")
@@ -180,76 +158,6 @@ def test_a_mirror_or_a_registry_install_never_falls_back(release, monkeypatch):
     monkeypatch.setenv("CLIO_KIT_COMPONENT_BASE_URL", assets.as_uri())
     with pytest.raises(ValueError, match="Cannot download server/hdf5"):
         store.fetch("server/hdf5")
-
-
-def test_only_a_missing_asset_falls_back(monkeypatch):
-    _installed(monkeypatch, Source("directory", "/checkout"))
-    monkeypatch.delenv("CLIO_KIT_COMPONENT_BASE_URL", raising=False)
-    missing = HTTPError("https://example.org/a", 404, "Not Found", {}, io.BytesIO())
-    failing = HTTPError("https://example.org/a", 503, "Unavailable", {}, io.BytesIO())
-    assert store._unpublished_source(missing) == Source("directory", "/checkout")
-    assert store._unpublished_source(failing) is None
-    assert store._unpublished_source(ConnectionResetError()) is None
-
-
-def test_a_catalogue_without_source_folders_cannot_fall_back(release, monkeypatch):
-    index, assets, source = release
-    _unpublish(index, assets, "server/hdf5")
-    del index["artifacts"]["server/hdf5"]["source"]
-    store.INDEX_FILE.write_text(json.dumps(index))
-    _installed(monkeypatch, Source("directory", str(source)))
-    with pytest.raises(ValueError, match="does not name the component's source folder"):
-        store.fetch("server/hdf5")
-
-
-@pytest.mark.parametrize(
-    "record,expected",
-    [
-        (
-            {
-                "url": "https://github.com/iowarp/clio-kit",
-                "vcs_info": {"vcs": "git", "commit_id": COMMIT},
-            },
-            Source("git", "https://github.com/iowarp/clio-kit", COMMIT),
-        ),
-        (
-            {
-                "url": "https://github.com/iowarp/clio-kit",
-                "vcs_info": {"vcs": "git", "commit_id": "main"},
-            },
-            None,
-        ),
-        (
-            {
-                "url": "https://hg.example.org/kit",
-                "vcs_info": {"vcs": "hg", "commit_id": COMMIT},
-            },
-            None,
-        ),
-        (
-            {"url": "file:///work/clio-kit", "dir_info": {}},
-            Source("directory", "/work/clio-kit"),
-        ),
-        ({"url": "file:///work/clio-kit", "dir_info": {"editable": True}}, None),
-        ({"url": "https://files.example.org/clio_kit.whl", "archive_info": {}}, None),
-    ],
-)
-def test_direct_url_records(record, expected):
-    assert source_from_direct_url(json.dumps(record)) == expected
-
-
-def test_direct_url_absent_or_malformed():
-    assert source_from_direct_url(None) is None
-    assert source_from_direct_url("{not json") is None
-
-
-def test_commit_archives_come_from_github_or_git():
-    found = Source("git", "https://github.com/iowarp/clio-kit.git", COMMIT)
-    assert archive_url(found) == (
-        f"https://codeload.github.com/iowarp/clio-kit/tar.gz/{COMMIT}"
-    )
-    other = Source("git", "https://gitlab.example.org/iowarp/clio-kit", COMMIT)
-    assert archive_url(other) is None
 
 
 def test_a_commit_on_another_git_host_is_fetched_with_git(

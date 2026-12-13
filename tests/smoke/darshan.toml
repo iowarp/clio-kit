@@ -1,0 +1,8 @@
+# darshan-util is not on ubuntu-latest: loading an existing log fails with the server's own
+# "darshan-parser command not found" error, proving the server starts and reports the missing tool.
+
+[[call]]
+tool = "load_darshan_log"
+arguments = { log_file_path = "{work}/job.darshan" }
+error = true
+expect = ["darshan-parser command not found"]

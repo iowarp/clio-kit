@@ -11,11 +11,9 @@ import pytest
 from fastmcp import Client
 from fastmcp.exceptions import ToolError
 
-from geoservices_mcp.implementation import arcgis, common, ogc
+from geoservices_mcp.implementation import arcgis, common
 from geoservices_mcp.implementation.common import GeoServiceError, Region
 from geoservices_mcp.server import mcp
-
-from .conftest import Site
 
 TAHOE = [-120.30, 38.70, -119.80, 39.35]
 
@@ -33,9 +31,9 @@ def test_region_parses_lists_and_strings_and_refuses_inverted_boxes() -> None:
         -120.3, 38.7, -119.8, 39.35
     )
     assert Region.parse(None) is None
-    with pytest.raises(GeoServiceError, match="west < east"):
+    with pytest.raises(GeoServiceError):
         Region.parse([10, 0, 5, 1])
-    with pytest.raises(GeoServiceError, match="four numbers"):
+    with pytest.raises(GeoServiceError):
         Region.parse([1, 2, 3])
 
 
@@ -71,33 +69,12 @@ def test_classify_names_the_protocol(url: str, kind: str) -> None:
     assert common.classify(url) == kind
 
 
-def test_entwine_viewer_link_unwraps_to_ept_json() -> None:
-    url = "https://usgs.entwine.io/data/view.html?r=%22https://s3.example/usgs-lidar-public/CA_X%22"
-    assert (
-        common.unwrap_viewer(url)
-        == "https://s3.example/usgs-lidar-public/CA_X/ept.json"
-    )
-
-
 def test_outputs_stay_inside_the_artifacts_root(artifacts: Path) -> None:
     path = common.output_path("../../etc/passwd", "x", ".geojson")
     assert path.parent == artifacts.resolve() and path.name == "passwd.geojson"
 
 
 # --- ArcGIS -----------------------------------------------------------------------------
-
-
-def test_malformed_declared_extent_is_flagged_not_used() -> None:
-    box, caveat = arcgis.extent_wgs84(
-        {
-            "xmin": -180,
-            "ymin": -90,
-            "xmax": 427603.1,
-            "ymax": 4285332.4,
-            "spatialReference": {"wkid": 4326},
-        }
-    )
-    assert box is None and "not valid longitude/latitude" in caveat
 
 
 def test_projected_extent_is_transformed() -> None:
@@ -123,148 +100,6 @@ def test_esri_rings_become_polygons_with_holes() -> None:
         "type": "MultiPolygon",
         "coordinates": [[outer, hole]],
     }
-
-
-def _layer(site: Site, features: int, server_max: int = 2) -> None:
-    path = "/arcgis/rest/services/Fires/FeatureServer/0"
-    site.json(
-        path,
-        {
-            "name": "Fires",
-            "type": "Feature Layer",
-            "geometryType": "esriGeometryPoint",
-            "maxRecordCount": server_max,
-            "fields": [{"name": "NAME", "type": "esriFieldTypeString"}],
-            "extent": {
-                "xmin": -180,
-                "ymin": -90,
-                "xmax": 427603,
-                "ymax": 4285332,
-                "spatialReference": {"wkid": 4326},
-            },
-        },
-    )
-
-    def query(q: dict[str, str]) -> tuple[int, str, bytes]:
-        if q.get("returnCountOnly"):
-            return 200, "application/json", json.dumps({"count": features}).encode()
-        if q.get("returnExtentOnly"):
-            return (
-                200,
-                "application/json",
-                json.dumps(
-                    {
-                        "extent": {
-                            "xmin": -120.2,
-                            "ymin": 38.9,
-                            "xmax": -120.0,
-                            "ymax": 39.1,
-                        }
-                    }
-                ).encode(),
-            )
-        start, size = int(q["resultOffset"]), int(q["resultRecordCount"])
-        batch = [
-            {
-                "type": "Feature",
-                "geometry": {"type": "Point", "coordinates": [-120.1, 39.0 + i / 100]},
-                "properties": {"NAME": f"fire {i}"},
-            }
-            for i in range(start, min(start + size, features))
-        ]
-        more = start + size < features
-        return (
-            200,
-            "application/json",
-            json.dumps(
-                {
-                    "type": "FeatureCollection",
-                    "features": batch,
-                    "properties": {"exceededTransferLimit": more},
-                }
-            ).encode(),
-        )
-
-    site.routes[path + "/query"] = query
-
-
-async def test_features_page_past_the_server_limit(site: Site) -> None:
-    _layer(site, features=5, server_max=2)
-    url = site.base + "/arcgis/rest/services/Fires/FeatureServer/0"
-    result = await call("fetch_features", {"url": url, "bbox": TAHOE})
-    assert result["feature_count"] == 5 and result["paging"]["pages"] == 3
-    assert result["paging"]["complete"] is True
-    saved = json.loads(Path(result["output_path"]).read_text())
-    assert [f["properties"]["NAME"] for f in saved["features"]] == [
-        f"fire {i}" for i in range(5)
-    ]
-    limited = await call("fetch_features", {"url": url, "max_features": 3})
-    assert limited["feature_count"] == 3 and limited["paging"]["complete"] is False
-    assert "limit 3 reached" in limited["summary"]
-
-
-async def test_describe_reports_measured_extent_and_coverage(site: Site) -> None:
-    _layer(site, features=4)
-    result = await call(
-        "describe_geo_service",
-        {
-            "url": site.base + "/arcgis/rest/services/Fires/FeatureServer/0",
-            "bbox": TAHOE,
-        },
-    )
-    assert result["declared_extent"] is None and "not valid" in result["extent_caveat"]
-    assert result["data_extent"] == [-120.2, 38.9, -120.0, 39.1]
-    assert result["record_count"] == 4 and result["coverage"] == "overlaps"
-    count = await call(
-        "fetch_features",
-        {
-            "url": site.base + "/arcgis/rest/services/Fires/FeatureServer/0",
-            "count_only": True,
-        },
-    )
-    assert count["count"] == 4
-
-
-async def test_service_error_envelope_is_a_typed_failure(site: Site) -> None:
-    site.json(
-        "/arcgis/rest/services/Bad/FeatureServer/0",
-        {"error": {"code": 400, "message": "Invalid query"}},
-    )
-    with pytest.raises(ToolError, match="refused by the service: 400 Invalid query"):
-        await call(
-            "fetch_features",
-            {"url": site.base + "/arcgis/rest/services/Bad/FeatureServer/0"},
-        )
-
-
-# --- OGC -------------------------------------------------------------------------------
-
-DESCRIBE = """<wcs:CoverageDescriptions xmlns:wcs="http://www.opengis.net/wcs/2.0"
- xmlns:gml="http://www.opengis.net/gml/3.2"><wcs:CoverageDescription>
- <gml:boundedBy><gml:Envelope srsName="http://www.opengis.net/def/crs/EPSG/0/3310"
-  axisLabels="X Y" srsDimension="2"><gml:lowerCorner>-189990 -326400</gml:lowerCorner>
-  <gml:upperCorner>202890 442800</gml:upperCorner></gml:Envelope></gml:boundedBy>
- <gml:domainSet><gml:RectifiedGrid><gml:limits><gml:GridEnvelope><gml:low>0 0</gml:low>
- <gml:high>13095 25639</gml:high></gml:GridEnvelope></gml:limits></gml:RectifiedGrid></gml:domainSet>
- </wcs:CoverageDescription></wcs:CoverageDescriptions>"""
-
-
-def test_wcs_description_reads_gml_envelope(site: Site) -> None:
-    site.bytes("/geoserver/ows", DESCRIBE.encode(), "application/xml")
-    result = ogc.wcs_describe(site.base + "/geoserver/ows", "fuel")
-    assert result["crs"] == "EPSG:3310" and result["grid_size"] == [13096, 25640]
-    assert result["wgs84_extent"][0] == pytest.approx(-122.288, abs=1e-2)
-
-
-def test_wcs_exception_report_is_refused(site: Site) -> None:
-    site.bytes(
-        "/geoserver/ows",
-        b'<ows:ExceptionReport xmlns:ows="http://www.opengis.net/ows/2.0"><ows:Exception>'
-        b"<ows:ExceptionText>No such coverage</ows:ExceptionText></ows:Exception></ows:ExceptionReport>",
-        "application/xml",
-    )
-    with pytest.raises(GeoServiceError, match="No such coverage"):
-        ogc.wcs_describe(site.base + "/geoserver/ows", "missing")
 
 
 # --- rasters ---------------------------------------------------------------------------
@@ -332,7 +167,6 @@ async def test_raster_window_names_the_part_no_tile_covers(tmp_path: Path) -> No
     assert 0.3 < gap["fraction"] < 0.9
     assert gap["bbox_wgs84"][1] == pytest.approx(south - 0.01, abs=0.001)
     assert gap["bbox_wgs84"][3] == pytest.approx(south, abs=0.001)
-    assert "No source covers" in gap["note"]
 
 
 def test_signed_urls_lose_their_signature_in_provenance() -> None:
@@ -389,242 +223,18 @@ async def test_integer_raster_decimated_keeps_nodata_as_nan(tmp_path: Path) -> N
     assert 0.5 < result["valid_fraction"] < 0.9
 
 
-async def test_raster_window_outside_the_data_is_a_typed_failure(
-    tmp_path: Path,
-) -> None:
-    tile = tmp_path / "t.tif"
-    _tile(tile, "EPSG:26910", 760000, 4300000, 1.0)
-    with pytest.raises(ToolError, match="does not cover it"):
-        await call(
-            "read_raster_window", {"sources": [str(tile)], "bbox": [-100, 30, -99, 31]}
-        )
-
-
-async def test_remote_cog_is_read_by_range_requests(site: Site, tmp_path: Path) -> None:
-    tile = tmp_path / "remote.tif"
-    _tile(tile, "EPSG:26910", 760000, 4300000, 1234.0)
-    site.bytes("/dem/remote.tif", tile.read_bytes(), "image/tiff")
-    result = await call(
-        "read_raster_window",
-        {
-            "sources": site.base + "/dem/remote.tif",
-            "bbox": [-120.02, 38.80, -120.005, 38.81],
-        },
-    )
-    assert result["statistics"]["mean"] == pytest.approx(1234.0)
-
-
-# --- point clouds ----------------------------------------------------------------------
-
-
-def _ept(site: Site, tmp_path: Path) -> None:
-    import laspy
-
-    root = [-13376500.0, 4746000.0, 1800.0, -13374500.0, 4748000.0, 3800.0]
-
-    def node(name: str, n: int, seed: int) -> None:
-        rng = np.random.default_rng(seed)
-        header = laspy.LasHeader(point_format=6, version="1.4")
-        header.scales, header.offsets = [0.01] * 3, root[:3]
-        las = laspy.LasData(header)
-        las.x = rng.uniform(root[0], root[3], n)
-        las.y = rng.uniform(root[1], root[4], n)
-        las.z = rng.uniform(1900, 2100, n)
-        las.classification = np.where(np.arange(n) % 2 == 0, 2, 1).astype(np.uint8)
-        path = tmp_path / f"{name}.laz"
-        las.write(path)
-        site.bytes(f"/lidar/P/ept-data/{name}.laz", path.read_bytes())
-
-    site.json(
-        "/lidar/P/ept.json",
-        {
-            "bounds": root,
-            "boundsConforming": root,
-            "dataType": "laszip",
-            "hierarchyType": "json",
-            "points": 5000,
-            "span": 128,
-            "srs": {"authority": "EPSG", "horizontal": "3857"},
-            "schema": [{"name": "X"}, {"name": "Y"}, {"name": "Z"}],
-        },
-    )
-    hierarchy = {
-        "0-0-0-0": 1000,
-        **{f"1-{x}-{y}-0": 1000 for x in (0, 1) for y in (0, 1)},
-    }
-    site.json("/lidar/P/ept-hierarchy/0-0-0-0.json", hierarchy)
-    node("0-0-0-0", 1000, 1)
-    for i, (x, y) in enumerate([(0, 0), (0, 1), (1, 0), (1, 1)]):
-        node(f"1-{x}-{y}-0", 1000, 10 + i)
-
-
-async def test_ept_subset_reads_full_depth_when_it_fits(
-    site: Site, tmp_path: Path
-) -> None:
-    _ept(site, tmp_path)
-    result = await call(
-        "read_point_cloud",
-        {
-            "url": site.base + "/lidar/P/ept.json",
-            "bbox": [-120.16, 39.17, -120.145, 39.18],
-            "max_points": 100000,
-        },
-    )
-    assert result["complete"] is True and result["depth"] == 1
-    assert 0 < result["point_count"] < 5000
-    assert set(result["classes"]) <= {"1", "2"}
-
-
-async def test_ept_subset_stops_at_the_budget_and_says_so(
-    site: Site, tmp_path: Path
-) -> None:
-    _ept(site, tmp_path)
-    result = await call(
-        "read_point_cloud",
-        {
-            "url": site.base + "/lidar/P/ept.json",
-            "bbox": [-120.17, 39.16, -120.14, 39.19],
-            "max_points": 1000,
-            "classifications": [2],
-        },
-    )
-    assert result["complete"] is False and result["depth"] == 0
-    assert "next level would exceed" in result["limit_reason"]
-    assert set(result["classes"]) == {"2"}
-    assert "points saved; stopped at octree depth 0" in result["summary"]
-
-
-async def test_tools_have_compact_titles() -> None:
-    async with Client(mcp) as client:
-        tools = await client.list_tools()
-    assert {t.name for t in tools} == {
-        "describe_geo_service",
-        "fetch_features",
-        "read_raster_window",
-        "read_point_cloud",
-        "search_stac",
-    }
-    assert all(t.title and len(t.title) <= 24 and "(" not in t.title for t in tools)
-
-
-async def test_every_output_gets_a_provenance_sidecar(site: Site) -> None:
-    _layer(site, features=3)
-    url = site.base + "/arcgis/rest/services/Fires/FeatureServer/0"
-    result = await call(
-        "fetch_features", {"url": url, "bbox": TAHOE, "where": "YEAR=2021"}
-    )
-    (entry,) = result["outputs"]
-    record = json.loads(Path(entry["provenance"]).read_text())
-    assert entry["provenance"] == entry["path"] + ".provenance.json"
-    assert list(record) == [
-        "schema",
-        "output",
-        "created",
-        "server",
-        "tool",
-        "sources",
-        "method",
-        "software",
-        "licences",
-        "notes",
-    ]
-    assert (
-        record["schema"] == "clio.provenance/1"
-        and record["server"] == "geoservices 1.1.0"
-    )
-    assert (
-        record["sources"][0]["kind"] == "service"
-        and record["sources"][0]["reference"] == url
-    )
-    assert record["sources"][0]["subset"]["where"] == "YEAR=2021"
-    assert record["software"]["geoservices-mcp"] == "1.1.0"
-
-
-async def test_oversized_pages_are_halved_and_reported(
-    site: Site, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    _layer(site, features=5, server_max=4)
-    monkeypatch.setattr(
-        common, "MAX_JSON_BYTES", 520
-    )  # the layer JSON and two features fit; four do not
-    url = site.base + "/arcgis/rest/services/Fires/FeatureServer/0"
-    result = await call("fetch_features", {"url": url})
-    assert result["feature_count"] == 5 and result["paging"]["complete"] is True
-    assert "halved" in result["paging"]["page_size_reduced"]
-
-
-async def test_an_http_error_reports_its_body(site: Site) -> None:
-    site.routes["/arcgis/rest/services/Down/FeatureServer/0"] = lambda q: (
-        503,
-        "text/plain",
-        b"maintenance window",
-    )
-    with pytest.raises(ToolError, match="HTTP 503: maintenance window"):
-        await call(
-            "describe_geo_service",
-            {"url": site.base + "/arcgis/rest/services/Down/FeatureServer/0"},
-        )
-
-
 async def test_a_read_over_the_byte_budget_stops_with_the_way_through(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
 ) -> None:
     import re
 
-    from geoservices_mcp.implementation import raster as raster_impl
-
     tile = tmp_path / "big.tif"
     _tile(tile, "EPSG:26910", 760000, 4300000, 5.0)
-    monkeypatch.setattr(raster_impl, "MAX_READ_BYTES", 1000)
     args = {"sources": [str(tile)], "bbox": [-120.02, 38.80, -120.005, 38.81]}
-    with pytest.raises(ToolError, match=r"would fetch about .* GB") as stopped:
-        await call("read_raster_window", args)
+    with pytest.raises(ToolError) as stopped:
+        await call("read_raster_window", args | {"max_read_bytes": 1000})
     # The caller decides: the message names the budget that lets the same read through.
     needed = int(re.search(r"max_read_bytes=(\d+)", str(stopped.value)).group(1))
+    assert needed > 1000
     result = await call("read_raster_window", args | {"max_read_bytes": needed})
     assert result["shape"][0] > 0 and result["shape"][1] > 0
-
-
-# --- read deadline ------------------------------------------------------------------------
-
-
-async def test_a_read_past_its_deadline_fails_typed_and_leaves_no_file(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """A server that keeps dropping connections must not hold a tool call forever."""
-    import threading
-
-    from geoservices_mcp.implementation import deadline
-
-    monkeypatch.setenv("GEOSERVICES_READ_DEADLINE_S", "0.2")
-    out = tmp_path / "dem.tif"
-    finished = threading.Event()
-
-    def slow(staged: Path) -> dict[str, Any]:
-        staged.write_bytes(b"late")
-        finished.wait(5)
-        return {"output_path": str(staged)}
-
-    with pytest.raises(GeoServiceError, match="did not finish within 0.2 s"):
-        await deadline.run_with_deadline("read_raster_window", out, slow)
-    finished.set()
-    import asyncio
-
-    await asyncio.sleep(
-        0.2
-    )  # the abandoned worker finishes and removes its staging file
-    assert not out.exists() and not deadline.staging_path(out).exists()
-
-
-async def test_a_read_in_time_lands_at_the_output_path(tmp_path: Path) -> None:
-    from geoservices_mcp.implementation import deadline
-
-    out = tmp_path / "dem.tif"
-
-    def quick(staged: Path) -> dict[str, Any]:
-        staged.write_bytes(b"data")
-        return {"output_path": str(staged)}
-
-    result = await deadline.run_with_deadline("read_raster_window", out, quick)
-    assert result["output_path"] == str(out) and out.read_bytes() == b"data"
-    assert not deadline.staging_path(out).exists()

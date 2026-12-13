@@ -65,24 +65,6 @@ def _write(tmp_path: Path, name: str, payload: dict[str, Any]) -> Path:
 
 
 @pytest.fixture
-def point_file(tmp_path: Path) -> Path:
-    """A single Point Feature on disk."""
-    return _write(tmp_path, "point.geojson", POINT_FEATURE)
-
-
-@pytest.fixture
-def linestring_file(tmp_path: Path) -> Path:
-    """A single LineString Feature on disk."""
-    return _write(tmp_path, "line.geojson", LINESTRING_FEATURE)
-
-
-@pytest.fixture
-def polygon_file(tmp_path: Path) -> Path:
-    """A single Polygon Feature on disk."""
-    return _write(tmp_path, "polygon.geojson", POLYGON_FEATURE)
-
-
-@pytest.fixture
 def collection_file(tmp_path: Path) -> Path:
     """A FeatureCollection (Point + LineString + Polygon) on disk."""
     return _write(tmp_path, "collection.geojson", FEATURE_COLLECTION)
@@ -92,11 +74,3 @@ def collection_file(tmp_path: Path) -> Path:
 def malformed_file(tmp_path: Path) -> Path:
     """A structurally malformed GeoJSON document on disk."""
     return _write(tmp_path, "malformed.geojson", MALFORMED)
-
-
-@pytest.fixture
-def invalid_json_file(tmp_path: Path) -> Path:
-    """A file whose contents are not valid JSON at all."""
-    path = tmp_path / "broken.geojson"
-    path.write_text("{ this is not json", encoding="utf-8")
-    return path

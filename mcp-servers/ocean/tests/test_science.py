@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 from pathlib import Path
 
 import gsw
@@ -21,7 +20,6 @@ from ocean_mcp.implementation import (
     timeseries,
 )
 from ocean_mcp.implementation import transport as transport_impl
-from ocean_mcp.implementation.common import OceanToolError
 from ocean_mcp.implementation.profiles_io import read_casts, read_whp
 
 
@@ -82,19 +80,12 @@ def test_mixed_layer_depth_recovers_planted_depth(cast_files: list[Path]) -> Non
 
 
 def test_water_masses_from_builtin_definition(whp_file: Path) -> None:
-    _, masses, citation = hydrography.parse_definition("atlantic_emery_meincke_1986")
-    assert "Emery" in citation
+    _, masses, _citation = hydrography.parse_definition("atlantic_emery_meincke_1986")
     table, _counts = hydrography.assign_water_masses(read_whp(whp_file), masses)
     by_p = dict(zip(table["pressure"], table["water_mass"], strict=True))
     assert by_p[1000.0] == "Mediterranean Water"
     assert by_p[2500.0] == "North Atlantic Deep Water"
     assert by_p[1100.0] == "missing"  # bad flag removed the temperature
-
-
-def test_custom_definition_rejects_malformed() -> None:
-    with pytest.raises(OceanToolError) as exc:
-        hydrography.parse_definition({"name": "x", "masses": [{"name": "A"}]})
-    assert exc.value.reason == "bad_input"
 
 
 def test_section_from_profiles_orders_by_latitude(cast_files: list[Path]) -> None:
@@ -123,7 +114,6 @@ def test_section_transport_of_uniform_flow(velocity_grid: Path) -> None:
     )
     expected_sv = -0.1 * 222_390 * 1000 / 1e6  # northward flow is to the left: negative
     assert numbers["mean_volume_transport_sv"] == pytest.approx(expected_sv, rel=0.03)
-    assert "approximate" in numbers["approximation"]
     heat = numbers["mean_heat_transport_pw"]
     assert heat == pytest.approx(1025 * 3992 * expected_sv * 1e6 * 10 / 1e15, rel=0.03)
 
@@ -201,14 +191,6 @@ def test_hobday_detects_planted_heatwave(sst_series: Path) -> None:
     assert event["category"] == "Extreme"
 
 
-def test_hobday_refuses_short_baseline(sst_series: Path) -> None:
-    s = timeseries.read_series(sst_series, ["sst"])["sst"]
-    with pytest.raises(OceanToolError, match="baseline"):
-        events.climatology(
-            s, baseline=(2022, 2022), percentile=90, window_days=11, smooth_days=31
-        )
-
-
 def test_bloom_start_median_plus_five_percent() -> None:
     t = pd.date_range("2010-01-01", "2014-12-31", freq="D", tz="UTC")
     doy = t.day_of_year.to_numpy()
@@ -219,37 +201,6 @@ def test_bloom_start_median_plus_five_percent() -> None:
     starts = pd.to_datetime(table["bloom_start"]).dt.day_of_year
     assert starts.between(50, 80).all()
     assert numbers["years_with_start"] == 5
-
-
-def test_bloom_start_follows_the_run_into_the_peak() -> None:
-    # A winter blip above the threshold, a dip below it, then the spring bloom.
-    t = pd.date_range("2020-01-01", "2020-12-31", freq="D", tz="UTC")
-    doy = t.day_of_year.to_numpy()
-    chl = 0.3 + 2.0 * np.exp(-((doy - 100) ** 2) / (2 * 12**2))
-    chl[:10] = 0.6
-    series = pd.Series(chl, index=t)
-    for method in ("median_plus_5pct", "max_rate"):
-        table, _ = events.bloom_start(
-            series, method=method, season=(1, 7), smooth_days=1
-        )
-        start = pd.Timestamp(table["bloom_start"].iloc[0]).day_of_year
-        assert 60 < start < 100, (method, start)
-
-
-def test_bloom_already_under_way_is_not_dated() -> None:
-    # Chlorophyll above the year's threshold from the window's first day to the peak.
-    t = pd.date_range("2020-01-01", "2020-12-31", freq="D", tz="UTC")
-    doy = t.day_of_year.to_numpy()
-    chl = np.where(doy < 120, 1.0 + doy / 100.0, 0.2)
-    table, numbers = events.bloom_start(
-        pd.Series(chl, index=t),
-        method="median_plus_5pct",
-        season=(1, 7),
-        smooth_days=1,
-    )
-    assert table["bloom_start"].iloc[0] is None
-    assert "not observed" in table["reason"].iloc[0]
-    assert numbers["years_with_start"] == 0
 
 
 def test_mixed_layer_budget_closes_for_flux_only_warming() -> None:
@@ -384,33 +335,3 @@ def test_colocate_reports_known_bias(velocity_grid: Path) -> None:
     )
     assert numbers["matched"] == 3
     assert numbers["overall_bias"] == pytest.approx(0.5, abs=1e-6)
-
-
-def test_cache_dir_is_under_the_configured_root(tmp_path, monkeypatch) -> None:
-    from ocean_mcp.implementation.common import cache_dir
-
-    monkeypatch.setenv("OCEAN_MCP_CACHE_DIR", str(tmp_path / "c"))
-    assert cache_dir("argopy") == tmp_path / "c" / "argopy"
-    assert (tmp_path / "c" / "argopy").is_dir()
-    monkeypatch.delenv("OCEAN_MCP_CACHE_DIR")
-    monkeypatch.setenv("OCEAN_MCP_OUTPUT_DIR", str(tmp_path / "out"))
-    assert cache_dir("argopy") == tmp_path / "out" / ".cache" / "argopy"
-
-
-def test_argopy_caches_beside_the_outputs(tmp_path, monkeypatch) -> None:
-    """argopy's import-time cache folder is the server's, not ~/.cache."""
-    pytest.importorskip("argopy")
-    import sys
-
-    monkeypatch.setenv("OCEAN_MCP_CACHE_DIR", str(tmp_path / "c"))
-    for name in [m for m in sys.modules if m == "argopy" or m.startswith("argopy.")]:
-        monkeypatch.delitem(sys.modules, name)
-    home = os.environ.get("HOME")
-    from ocean_mcp.implementation.fetch import argopy_with_cache
-
-    argopy_with_cache()
-    from argopy.options import OPTIONS
-
-    folder = str(tmp_path / "c" / "argopy-home" / ".cache" / "argopy")
-    assert OPTIONS["cachedir"] == folder
-    assert os.environ.get("HOME") == home

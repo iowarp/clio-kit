@@ -1,0 +1,14 @@
+# The runner has no Slurm: the cluster snapshot fails with the server's own explanation, and a
+# mismatched cancellation is refused before any scancel would run.
+
+[[call]]
+tool = "slurm_cluster"
+arguments = {}
+error = true
+expect = ["Slurm cluster query failed", "Slurm is not available on this system"]
+
+[[call]]
+tool = "slurm_cancel"
+arguments = { job_id = "123", confirm_job_id = "124" }
+error = true
+expect = ["confirm_job_id must exactly match job_id"]

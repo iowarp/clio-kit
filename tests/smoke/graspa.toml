@@ -1,0 +1,8 @@
+# gRASPA needs a GPU binary a runner lacks, so this prepares a real run folder instead: a 9 A cubic Si2O4 cell needs 3 x 3 x 3 unit cells for a 12.8 A cutoff.
+[env]
+CLIO_KIT_ARTIFACTS = "{work}"
+
+[[call]]
+tool = "prepare_graspa"
+arguments = { structure = "{work}/small.cif", adsorbate = "CO2", output_dir = "{work}" }
+expect = ['"unit_cells":[3,3,3]', '"n_atoms":6', "O4Si2", "small-CO2"]

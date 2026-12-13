@@ -1,0 +1,6 @@
+# A live, unauthenticated NASA CMR collection search returns MODIS datasets.
+
+[[call]]
+tool = "search_earth_datasets"
+arguments = { search_keywords = "MODIS", count = 3 }
+expect = ["MODIS", "ShortName"]

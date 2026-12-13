@@ -1,0 +1,18 @@
+# Offline GeoJSON geometry: an exact bounding box over mixed features, then a point-in-polygon match.
+
+[[call]]
+tool = "bounding_box"
+arguments = { geojson = { type = "FeatureCollection", features = [
+  { type = "Feature", properties = { name = "origin" }, geometry = { type = "Point", coordinates = [-118.25, 34.25] } },
+  { type = "Feature", properties = { name = "path" }, geometry = { type = "LineString", coordinates = [[-118.5, 34.5], [-117.5, 35.75]] } },
+  { type = "Feature", properties = { name = "region" }, geometry = { type = "Polygon", coordinates = [[[-118.5, 34.25], [-118.0, 34.25], [-118.0, 34.75], [-118.5, 34.25]]] } },
+] } }
+expect = ['"bbox":[-118.5,34.25,-117.5,35.75]', '"feature_count":3', '"status":"success"']
+
+[[call]]
+tool = "points_in_polygons"
+arguments = { points_geojson = { type = "FeatureCollection", features = [
+  { type = "Feature", properties = { name = "inside" }, geometry = { type = "Point", coordinates = [-118.25, 34.25] } },
+  { type = "Feature", properties = { name = "outside" }, geometry = { type = "Point", coordinates = [-117.0, 33.0] } },
+] }, polygons_geojson = { type = "Polygon", coordinates = [[[-118.5, 34.0], [-118.0, 34.0], [-118.0, 34.5], [-118.5, 34.5], [-118.5, 34.0]]] }, point_label_fields = ["name"] }
+expect = ['"matched_count":1', '"points_total":2', '"name":"inside"']

@@ -1,0 +1,7 @@
+# With no Home Assistant listening on the probe URL, a state read fails with the server's own structured connection error.
+
+[[call]]
+tool = "ha_get_state"
+arguments = { entity_id = "sun.sun" }
+error = true
+expect = ["CONNECTION_FAILED"]

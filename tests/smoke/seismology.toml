@@ -1,0 +1,5 @@
+# Sequence statistics on a 12-event CSV catalogue (M4.0 foreshock, M6.0 mainshock, M4.5 and nine M3.0 aftershocks): counts before/after the largest and the 1.5 Bath gap.
+[[call]]
+tool = "analyze_sequence"
+arguments = { catalog_path = "{work}/sequence.csv" }
+expect = ['"event_count":12', '"events_before_largest":1', '"events_after_largest":10', '"bath_gap":1.5', '"second_largest_magnitude":4.5']

@@ -1,0 +1,4 @@
+2024-03-01 12:00:00 ERROR checkpoint write failed on rank 3
+2024-03-01 08:00:00 INFO solver started
+not a timestamped line
+2024-03-01 09:30:00 WARN residual above tolerance

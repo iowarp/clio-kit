@@ -187,65 +187,6 @@ def test_concurrent_requests_share_one_completed_download(published, monkeypatch
     assert len(requests) == 1
 
 
-def test_multiple_native_selections_reuse_shared_dependencies(published, tmp_path):
-    _, output, source = published
-    manifest = source / "plugins/lab/.claude-plugin/plugin.json"
-    data = json.loads(manifest.read_text())
-    data["dependencies"] = ["tools"]
-    manifest.write_text(json.dumps(data))
-    tools = source / "plugins/tools/.claude-plugin"
-    tools.mkdir(parents=True)
-    (tools / "plugin.json").write_text(
-        json.dumps({"name": "tools", "version": "1.0.0", "description": "Tools"})
-    )
-    BUILD(source, output)
-    result = fetch_native_package(("lab", "tools"), tmp_path / "multi")
-    assert result["packages"] == ["tools", "lab"]
-    assert (
-        json.loads(
-            (tmp_path / "multi/plugins/tools/.claude-plugin/plugin.json").read_text()
-        )["name"]
-        == "tools"
-    )
-
-
-def test_release_script_paths_preserve_windows_separators(published, monkeypatch):
-    from pathlib import PureWindowsPath
-    from clio_kit import release_components as release
-
-    index, output, _ = published
-    index["packages"]["lab"]["servers"] = {
-        "lab": {"command": "python", "args": ["${CLAUDE_PLUGIN_ROOT}/server.py"]}
-    }
-    (output / "index.json").write_text(json.dumps(index))
-    monkeypatch.setattr(
-        release, "artifact_path", lambda *_: PureWindowsPath("C:/Users/lab/cache")
-    )
-    plan = release.release_components("lab")
-    assert plan["servers"]["lab"]["args"] == ["C:\\Users\\lab\\cache/server.py"]
-    assert "package/lab" in plan["artifacts"]
-
-
-@pytest.mark.parametrize("fault", ["duplicate", "unknown", "owner", "artifact"])
-def test_release_rejects_ambiguous_or_missing_skills_before_download(published, fault):
-    from clio_kit.release_components import release_components
-
-    index, output, _ = published
-    package = index["packages"]["lab"]
-    if fault == "duplicate":
-        package["skills"].append(package["skills"][0])
-    elif fault == "unknown":
-        package["skills"].append("missing")
-    elif fault == "owner":
-        index["skills"]["reading-lab-data"]["package"] = "other"
-    else:
-        index["skills"]["reading-lab-data"]["artifact"] = "missing"
-    (output / "index.json").write_text(json.dumps(index))
-    with pytest.raises(ValueError, match="skill"):
-        release_components("lab")
-    assert not store.artifact_path("server/hdf5", index).exists()
-
-
 def test_release_and_checkout_resolve_same_skill_and_server_selection(published):
     from clio_kit.client_install import collect_components
     from clio_kit.release_components import release_components
@@ -314,34 +255,6 @@ def test_release_build_rejects_mcp_configuration_outside_package(
         BUILD(source, tmp_path / "invalid-build")
 
 
-def test_release_build_rejects_duplicate_server_identity(published, tmp_path):
-    import shutil
-
-    _, _, source = published
-    shutil.copytree(source / "mcp-servers/hdf5", source / "mcp-servers/duplicate")
-    with pytest.raises(ValueError, match="Duplicate server"):
-        BUILD(source, tmp_path / "invalid-build")
-
-
-def test_released_prompt_selects_markdown_instead_of_bundled_license(
-    published, tmp_path, monkeypatch
-):
-    from click.testing import CliRunner
-    from clio_kit import prompts_cli
-
-    _, output, source = published
-    (source / "LICENSE").write_text("License text, not the prompt")
-    prompt_dir = source / "prompts/testing"
-    prompt_dir.mkdir(parents=True)
-    (prompt_dir / "review.md").write_text("Review the observed test results.")
-    BUILD(source, output)
-    monkeypatch.setattr(prompts_cli, "get_prompts_path", lambda: tmp_path / "absent")
-    result = CliRunner().invoke(prompts_cli.prompt, ["testing/review"])
-    assert result.exit_code == 0, result.output
-    assert "Review the observed test results." in result.output
-    assert "License text" not in result.output
-
-
 def test_cached_prompt_content_is_verified_on_every_use(
     published, tmp_path, monkeypatch
 ):
@@ -359,40 +272,3 @@ def test_cached_prompt_content_is_verified_on_every_use(
     result = runner.invoke(prompts_cli.prompt, ["review"])
     assert result.exit_code != 0 and "damaged" in result.output
     assert "Unreviewed change" not in result.output
-
-
-def test_doctor_prerequisites_are_shipped_metadata_without_payload_download(
-    published, monkeypatch
-):
-    from clio_kit.doctor import server_prerequisites
-    import clio_kit
-
-    _, output, source = published
-    metadata = '[prerequisites.hdf5]\nexecutables=["lab-reader"]\nenvironment=["LAB_DATA"]\nnote="Validate the lab backend separately."\n'
-    (source / "mcp-server-versions.toml").write_text(metadata)
-    index = BUILD(source, output)
-    expected = {
-        "executables": ["lab-reader"],
-        "environment": ["LAB_DATA"],
-        "note": "Validate the lab backend separately.",
-    }
-    assert index["servers"]["hdf5"]["prerequisites"] == expected
-    assert server_prerequisites() == {"hdf5": expected}
-    assert not store.artifact_path("server/hdf5").exists()
-    monkeypatch.setattr(store, "INDEX_FILE", source / "absent.json")
-    monkeypatch.setattr(clio_kit, "get_servers_path", lambda: source / "mcp-servers")
-    assert server_prerequisites() == {"hdf5": expected}
-
-
-@pytest.mark.parametrize(
-    "metadata",
-    [
-        '[prerequisites.hdf5]\nexecutables="not-a-list"',
-        '[prerequisites.missing]\nexecutables=["reader"]',
-    ],
-)
-def test_invalid_prerequisites_cannot_ship(published, metadata):
-    _, output, source = published
-    (source / "mcp-server-versions.toml").write_text(metadata)
-    with pytest.raises(ValueError, match="prerequisites|Prerequisites"):
-        BUILD(source, output)

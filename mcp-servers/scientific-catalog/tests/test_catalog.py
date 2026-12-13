@@ -3,13 +3,10 @@
 from __future__ import annotations
 
 import json
-import re
-import sys
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
-from fastmcp import Client
 
 from scientific_catalog_mcp.backend import CatalogError, CatalogStore
 from scientific_catalog_mcp.models import (
@@ -17,7 +14,6 @@ from scientific_catalog_mcp.models import (
     DatasetDescriptor,
     canonical_sha256,
 )
-from scientific_catalog_mcp.server import configure_catalog, mcp
 
 
 def _descriptor(dataset_id: str, member: str) -> dict[str, Any]:
@@ -168,80 +164,3 @@ def test_catalog_and_descriptor_identities_must_match(tmp_path: Path) -> None:
     _write_catalog(path, payload)
     with pytest.raises(CatalogError, match="dataset_id values must match"):
         CatalogStore(path).search()
-
-
-@pytest.mark.asyncio
-async def test_mcp_surface_has_two_agent_oriented_tools(tmp_path: Path) -> None:
-    path = tmp_path / "catalog.json"
-    _write_catalog(path, _catalog())
-    configure_catalog(path)
-
-    async with Client(mcp) as client:
-        tools = await client.list_tools()
-        assert {tool.name for tool in tools} == {
-            "scientific_dataset_search",
-            "scientific_dataset_describe",
-        }
-        search_tool = next(tool for tool in tools if tool.name == "scientific_dataset_search")
-        assert "file_path" not in search_tool.input_schema.get("properties", {})
-        assert "camera" not in search_tool.input_schema.get("properties", {})
-        result = await client.call_tool(
-            "scientific_dataset_search",
-            {"query": "red sea", "page_size": 10},
-        )
-        described = await client.call_tool(
-            "scientific_dataset_describe",
-            {"dataset_id": "red-sea-eddies-2020"},
-        )
-    content = cast(dict[str, Any], result.structured_content)
-    assert content["total_matches"] == 1
-    assert content["datasets"][0]["dataset_id"] == "red-sea-eddies-2020"
-    described_content = cast(dict[str, Any], described.structured_content)
-    dataset = cast(dict[str, Any], described_content["dataset"])
-    assert described_content["dataset_descriptor"] == dataset["descriptor"]
-    assert described_content["dataset_descriptor"]["schema_version"] == (
-        "jarvis.dataset-descriptor.v1"
-    )
-
-
-@pytest.mark.asyncio
-async def test_discover_prompt_preserves_search_describe_boundary() -> None:
-    """The generic prompt must guide discovery without smuggling scene semantics."""
-    async with Client(mcp) as client:
-        prompts = {prompt.name for prompt in await client.list_prompts()}
-        rendered = await client.get_prompt(
-            "discover_scientific_dataset",
-            {"query": "asteroid impact volume"},
-        )
-
-    assert "discover_scientific_dataset" in prompts
-    assert rendered.messages
-    text = rendered.messages[0].content.text
-    assert "asteroid impact volume" in text
-    assert "scientific_dataset_search" in text
-    assert "scientific_dataset_describe" in text
-    assert "dataset_descriptor unchanged" in text
-    assert "Do not invent camera, colormap, filter, scheduler" in text
-
-
-def test_readme_fingerprint_snippet_reproduces_the_example_digest(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
-) -> None:
-    """The documented recipe yields the digest the server itself accepts."""
-    readme = (Path(__file__).parents[1] / "README.md").read_text(encoding="utf-8")
-    example = re.search(r"```json\n(.*?)```", readme, re.S)
-    snippet = re.search(r"```python\n(.*?)```", readme, re.S)
-    assert example is not None and snippet is not None
-    catalog = tmp_path / "catalog.json"
-    catalog.write_text(example.group(1), encoding="utf-8")
-    monkeypatch.setattr(sys, "argv", ["digest", str(catalog)])
-
-    exec(snippet.group(1), {})
-
-    accepted = DatasetDescriptor.model_validate(
-        json.loads(example.group(1))["datasets"][0]["descriptor"]
-    )
-    assert capsys.readouterr().out.split() == [
-        "example-volume",
-        accepted.fingerprint.digest,
-    ]

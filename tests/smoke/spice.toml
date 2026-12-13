@@ -1,0 +1,10 @@
+# A committed SPICE netlist is parsed in pure Python (no simulator) into its four components.
+
+[env]
+LTSPICE_MCP_ALLOWED_PATHS = "{work}"
+LTSPICE_MCP_HOME = "{work}/home"
+
+[[call]]
+tool = "inspect"
+arguments = { queries = [{ kind = "components", path = "{work}/rc_divider.cir" }] }
+expect = ["R1", "R2", "C1", "\"total\":4"]

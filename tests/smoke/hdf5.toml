@@ -1,0 +1,26 @@
+# Opens a committed HDF5 file and reads an exact 2x3 hyperslab of /grid, exports /readings to CSV, and refuses an out-of-range slice.
+# sensors.h5 (h5py): /grid float64 = arange(24).reshape(4, 6) * 0.5; /readings int32 (9, 2) =
+# [[0,1],[1,10],[2,5],[1,20],[3,100],[2,7],[1,30],[3,200],[2,9]].
+[env]
+HDF5_MCP_DATA_DIR = "{work}"
+
+[[call]]
+tool = "open_file"
+arguments = { path = "{work}/sensors.h5" }
+expect = ["Successfully opened", "sensors.h5"]
+
+[[call]]
+tool = "read_partial_dataset"
+arguments = { path = "/grid", start = "1,2", count = "2,3" }
+expect = ["Result shape: (2, 3)", "[[4.0, 4.5, 5.0], [7.0, 7.5, 8.0]]"]
+
+[[call]]
+tool = "export_dataset"
+arguments = { path = "/readings", output_path = "{work}/readings.csv", export_format = "csv" }
+expect = ["readings.csv as csv", "3,200"]
+
+[[call]]
+tool = "read_partial_dataset"
+arguments = { path = "/grid", start = "4,0", count = "1,1" }
+error = true
+expect = ["out of range"]

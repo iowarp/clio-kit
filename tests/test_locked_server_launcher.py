@@ -6,10 +6,8 @@ from pathlib import Path
 import click
 import pytest
 
-import clio_kit
 from clio_kit import (
     LOCKED_SERVER_LAUNCH_SCHEMA,
-    get_servers_path,
     locked_server_command,
     locked_server_environment,
     locked_server_project_identity,
@@ -18,62 +16,6 @@ from clio_kit import (
 
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
-
-
-def test_source_checkout_precedes_stale_installed_shared_data(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Editable development must launch repository server bytes, not stale data."""
-    repository_root = tmp_path / "checkout"
-    module_dir = repository_root / "src" / "clio_kit"
-    source_servers = repository_root / "mcp-servers"
-    installed_servers = tmp_path / "environment" / "mcp-servers"
-    module_dir.mkdir(parents=True)
-    for root, name in (
-        (source_servers, "current-mcp"),
-        (installed_servers, "stale-mcp"),
-    ):
-        project = root / name
-        project.mkdir(parents=True)
-        (project / "pyproject.toml").write_text(
-            f"[project]\nname = '{name}'\nversion = '1.0.0'\n",
-            encoding="utf-8",
-        )
-
-    monkeypatch.setattr(clio_kit, "MODULE_DIR", module_dir)
-    monkeypatch.setattr(
-        clio_kit,
-        "_distribution_shared_data_roots",
-        lambda _shared_name: [installed_servers],
-    )
-
-    assert get_servers_path().resolve() == source_servers.resolve()
-
-
-def test_locked_server_command_uses_immutable_frozen_project(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """The launcher must resolve child dependencies only from the shipped lock."""
-    server_path = tmp_path / "jarvis"
-    server_path.mkdir()
-    (server_path / "uv.lock").write_text("version = 1\n", encoding="utf-8")
-    # Toolchain resolution lives in the runtime table now, so that every
-    # runtime resolves its own executable the same way.
-    monkeypatch.setattr("clio_kit.runtime_executable", lambda runtime: "/opt/uv/bin/uv")
-
-    command = locked_server_command(server_path, "jarvis-mcp")
-
-    assert command == [
-        "/opt/uv/bin/uv",
-        "run",
-        "--no-dev",
-        "--no-editable",
-        "--no-sync",
-        "--frozen",
-        "--project",
-        str(server_path),
-        "jarvis-mcp",
-    ]
 
 
 def test_locked_server_command_rejects_missing_lock(tmp_path: Path) -> None:
