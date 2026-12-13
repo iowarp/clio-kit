@@ -73,6 +73,10 @@ schema-version = 1
 # its button beside the words, and a kept picture sits below the bar, not under it.
 # 3.3.20 reports every terminal open failure to the host as stopped in the
 # view's own words so header, banner and model context tell one story.
+# 3.3.21 keeps ParaView's remote render threshold for growing sources on a
+# joined pvserver, measures represented geometry (not full 3D volumes behind
+# an Outline), places initial Slice filters at the data centre, and keeps the
+# last frame with plain localized wording when a run ends.
 # slicer 1.0.0 is a new server: it slices STL, 3MF and STEP models with the
 # PrusaSlicer or OrcaSlicer already installed (never downloaded) and shows the
 # toolpaths layer by layer in an MCP Apps view (ui://slicer/layers).
@@ -205,7 +209,7 @@ node-hardware = "2.3.4"
 ocean = "1.0.0"
 pandas = "2.4.2"
 parallel-sort = "2.3.4"
-paraview = "3.3.20"
+paraview = "3.3.21"
 parquet = "2.3.2"
 pdf = "1.0.0"
 plot = "2.2.9"
