@@ -68,6 +68,15 @@ them. Each entry below names the setting that restores the old behaviour.
   takes lxml-html-clean 0.4.7 and copernicus takes semver 3.2.1. PyTables has
   no fixed release for its HDF5 attribute unpickling (CVE-2026-134019); pandas
   only writes HDF5, so its audit lists that advisory as reviewed.
+- **paraview 3.3.21, honest slice rendering, midspan slice origin and run-ended views**:
+  `_deliver_for` no longer forces `RemoteRenderThreshold = 0.0` for growing
+  sources on a joined pvserver, and `geometry_mb()` measures each visible
+  object's represented geometry rather than counting the full 3D dataset behind
+  an `Outline`. Descriptor `Slice` views now set `SliceType.Origin` to the
+  data's centre instead of leaving it at `[0, 0, 0]`. In `view.html`, clearing
+  `serviceUrl` after a run finishes keeps the last frame and reports plainly
+  that the run ended (localized in `en`, `es`, `ja`, `el`), while a run waiting
+  for its service stays in `waiting` instead of reporting a host failure.
 - **paraview 3.3.20, terminal open failures report to the host as stopped**:
   when the view could not open for good (no ParaView service from the host, an
   unparseable service URL, a tool error from `open_view`, or a failed

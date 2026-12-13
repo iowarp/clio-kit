@@ -416,8 +416,25 @@ class Engine(
         total_kb = 0
         for item in (self.scene or {}).get("objects", []):
             proxy = self.proxies.get(item["id"])
-            if proxy is not None and item.get("display", {}).get("visible", True):
-                total_kb += int(proxy.GetDataInformation().GetMemorySize())
+            display = item.get("display") or {}
+            if proxy is None or not display.get("visible", True):
+                continue
+            data_kb = int(proxy.GetDataInformation().GetMemorySize())
+            rep_kb = 0
+            try:
+                rep = self.simple.GetDisplayProperties(proxy, view=self.view)
+                if rep is not None:
+                    rep_kb = int(rep.GetRepresentedDataInformation().GetMemorySize())
+            except Exception:  # noqa: BLE001 - mock or uninitialized display
+                rep_kb = 0
+            if display.get("representation") == "Outline":
+                # An outline draws only the bounding box, never the full source volume.
+                # Before the first render (or right after switching from Surface),
+                # GetRepresentedDataInformation may be 0 or still hold the old size.
+                if 0 < rep_kb < data_kb or (data_kb == 0 and rep_kb > 0):
+                    total_kb += rep_kb
+            else:
+                total_kb += rep_kb if rep_kb > 0 else data_kb
         return total_kb / 1024.0
 
     def update_view_mode(self) -> str:
@@ -481,16 +498,12 @@ class Engine(
         when the view is under its remote render threshold; above it the pvserver
         draws and the actors here stay empty. The browser draws from the actors here,
         so browser mode would show only the colour legend. Browser mode lifts the
-        threshold so the geometry comes here.
-
-        ParaView mode puts it back, but a growing source the pvserver draws always:
-        under the threshold every new step's geometry crossed the link for each view
-        that shows it, to draw a picture here, and on a slow link that held the node
-        for seconds a step. Drawn there, only the picture crosses."""
+        threshold so the geometry comes here; ParaView mode restores ParaView's own
+        threshold so small represented geometry (such as a 2D slice beside an outline)
+        draws reliably while large scenes stay remote-rendered on the pvserver."""
         if not self.data_on_server or self._remote_threshold is None or self.charting():
             return
-        growing = bool(((self.scene or {}).get("dataset") or {}).get("growing"))
-        wanted = 1e12 if mode == "local" else 0.0 if growing else self._remote_threshold
+        wanted = 1e12 if mode == "local" else self._remote_threshold
         try:
             if float(self.view.RemoteRenderThreshold) != wanted:
                 self.view.RemoteRenderThreshold = wanted

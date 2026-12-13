@@ -62,6 +62,7 @@
   const pending = new Map();
   let nextId = 1;
   let serviceUrl = null;
+  let hadService = false;
   let hostContext = {};
   let latest = null;
   let lastSent = 0;
@@ -137,6 +138,7 @@
       stopReconnecting: 'Stop reconnecting',
       noService: 'This host did not give the view its ParaView service, so the live view cannot open here. '
         + 'The agent can still show the scene with the capture tool.',
+      waitingForService: 'Waiting for the run\'s ParaView service to start…',
       lostLink: 'Lost the link to ParaView. The scene is kept there; reconnecting.',
       couldNotOpen: 'ParaView could not open the view.',
       notStarted: 'The host did not start the view: {0}.',
@@ -160,6 +162,7 @@
       reason_connector_moved: 'The ParaView connection setting now names another pvserver ({pvserver}), so this '
         + 'view has ended.',
       reason_connector_cleared: 'The ParaView connection setting no longer names a pvserver, so this view has ended.',
+      reason_run_ended: 'This run has finished, so this view has ended.',
       reason_stopped: 'ParaView has stopped, so this view has ended.',
       reason_rejoining: 'the connection to the pvserver closed; joining it again',
       reason_restarting: 'ParaView stopped; starting it again',
@@ -175,6 +178,7 @@
       stopReconnecting: 'Dejar de reconectar',
       noService: 'La aplicación anfitriona no dio a la vista su servicio de ParaView, así que la vista en vivo '
         + 'no puede abrirse aquí. El agente aún puede mostrar la escena con la herramienta de captura.',
+      waitingForService: 'Esperando a que inicie el servicio de ParaView de esta ejecución…',
       lostLink: 'Se perdió la conexión con ParaView. La escena se conserva allí; reconectando.',
       couldNotOpen: 'ParaView no pudo abrir la vista.',
       notStarted: 'La aplicación anfitriona no inició la vista: {0}.',
@@ -200,6 +204,7 @@
         + 'así que esta vista ha terminado.',
       reason_connector_cleared: 'La configuración de conexión de ParaView ya no indica ningún pvserver, así que esta '
         + 'vista ha terminado.',
+      reason_run_ended: 'Esta ejecución ha terminado, así que esta vista ha finalizado.',
       reason_stopped: 'ParaView se ha detenido, así que esta vista ha terminado.',
       reason_rejoining: 'se cerró la conexión con el pvserver; uniéndose de nuevo',
       reason_restarting: 'ParaView se detuvo; iniciándolo de nuevo',
@@ -215,6 +220,7 @@
       stopReconnecting: '再接続を停止',
       noService: 'このホストはビューに ParaView サービスを渡していないため、ここではライブビューを開けません。'
         + 'エージェントはキャプチャツールでシーンを表示できます。',
+      waitingForService: 'この実行の ParaView サービスが開始するのを待っています…',
       lostLink: 'ParaView との接続が切れました。シーンは ParaView 側に保持されています。再接続しています。',
       couldNotOpen: 'ParaView はビューを開けませんでした。',
       notStarted: 'ホストがビューを開始しませんでした: {0}。',
@@ -236,6 +242,7 @@
       reason_connector_moved: 'ParaView の接続設定が別の pvserver ({pvserver}) を指すようになったため、'
         + 'このビューは終了しました。',
       reason_connector_cleared: 'ParaView の接続設定が pvserver を指さなくなったため、このビューは終了しました。',
+      reason_run_ended: 'この実行が終了したため、このビューは終了しました。',
       reason_stopped: 'ParaView が停止したため、このビューは終了しました。',
       reason_rejoining: 'pvserver との接続が閉じたため、再接続しています',
       reason_restarting: 'ParaView が停止したため、再起動しています',
@@ -251,6 +258,7 @@
       stopReconnecting: 'Διακοπή επανασύνδεσης',
       noService: 'Η εφαρμογή υποδοχής δεν έδωσε στην προβολή την υπηρεσία ParaView, οπότε η ζωντανή προβολή '
         + 'δεν μπορεί να ανοίξει εδώ. Ο πράκτορας μπορεί ακόμη να δείξει τη σκηνή με το εργαλείο λήψης εικόνας.',
+      waitingForService: 'Αναμονή να ξεκινήσει η υπηρεσία ParaView αυτής της εκτέλεσης…',
       lostLink: 'Χάθηκε η σύνδεση με το ParaView. Η σκηνή διατηρείται εκεί. Γίνεται επανασύνδεση.',
       couldNotOpen: 'Το ParaView δεν μπόρεσε να ανοίξει την προβολή.',
       notStarted: 'Η εφαρμογή υποδοχής δεν ξεκίνησε την προβολή: {0}.',
@@ -276,6 +284,7 @@
         + 'αυτή η προβολή τερματίστηκε.',
       reason_connector_cleared: 'Η ρύθμιση σύνδεσης του ParaView δεν δείχνει πλέον κανέναν pvserver, οπότε αυτή η '
         + 'προβολή τερματίστηκε.',
+      reason_run_ended: 'Αυτή η εκτέλεση ολοκληρώθηκε, οπότε αυτή η προβολή τερματίστηκε.',
       reason_stopped: 'Το ParaView σταμάτησε, οπότε αυτή η προβολή τερματίστηκε.',
       reason_rejoining: 'η σύνδεση με τον pvserver έκλεισε· γίνεται νέα σύνδεση',
       reason_restarting: 'το ParaView σταμάτησε· ξεκινά ξανά',
@@ -359,7 +368,16 @@
 
   function serviceFrom(context) {
     const entry = context && context[SERVICE_KEY];
-    return entry && typeof entry.url === 'string' ? entry.url : null;
+    return entry && typeof entry.url === 'string' && entry.url ? entry.url : null;
+  }
+
+  function serviceMeta(context) {
+    const entry = context && context[SERVICE_KEY];
+    if (!entry || typeof entry !== 'object') return { status: '', reason: '' };
+    return {
+      status: typeof entry.status === 'string' ? entry.status : '',
+      reason: typeof entry.reason === 'string' ? entry.reason : '',
+    };
   }
 
   // Whether ParaView's bridge answered in the page loaded last.
@@ -412,7 +430,14 @@
   let loads = 0;
   function loadFrame() {
     if (!serviceUrl) {
-      failView(() => words.noService, EN.noService);
+      const meta = serviceMeta(hostContext);
+      if (meta.reason === 'run_ended' || hadService) {
+        endRun();
+      } else if (meta.status === 'waiting_for_service') {
+        waitForService();
+      } else {
+        failView(() => words.noService, EN.noService);
+      }
       return;
     }
     let page;
@@ -474,6 +499,37 @@
           else put();
         }, put);
       });
+  }
+
+  // A run-backed view opened before its ParaView service is up: wait without
+  // reporting a host failure; host-context-changed will deliver the URL once ready.
+  function waitForService() {
+    clearTimeout(retryTimer);
+    clearTimeout(checkTimer);
+    retryTimer = null;
+    frame.hidden = true;
+    showStatus(() => words.waitingForService);
+    if (waiting !== EN.waitingForService) {
+      waiting = EN.waitingForService;
+      tellHost('waiting', EN.waitingForService, EN.waitingForService, false);
+    }
+  }
+
+  // The run this view belonged to has finished and its service URL was cleared:
+  // keep the last frame below a plain notice instead of reporting a host failure.
+  function endRun() {
+    if (stopped === EN.reason_run_ended && pictureShown()) return;
+    stopView(EN.reason_run_ended, { kind: 'run_ended' });
+    if (!pictureShown()) {
+      askStatus().then((result) => {
+        const status = (result && result.structuredContent) || {};
+        if (stopped !== EN.reason_run_ended || pictureShown()) return;
+        if (typeof status.picture === 'string') {
+          takeFrontPicture(status);
+          stopView(EN.reason_run_ended, { kind: 'run_ended' });
+        }
+      }).catch(() => {});
+    }
   }
 
   // The view failed to open for good: show why, stop any pending load or retry,
@@ -884,8 +940,25 @@
         const locale = localeFrom(data.params);
         if (locale) setLocale(locale);
         sendTheme();
+        const hasService = Boolean(data.params && Object.prototype.hasOwnProperty.call(data.params, SERVICE_KEY));
         const url = serviceFrom(data.params);
-        if (url && url !== serviceUrl) { serviceUrl = url; stopped = ''; waiting = ''; loadFrame(); }
+        const meta = serviceMeta(data.params);
+        if (url && url !== serviceUrl) {
+          hadService = true;
+          serviceUrl = url;
+          stopped = '';
+          waiting = '';
+          loadFrame();
+        } else if (hasService && !url) {
+          serviceUrl = null;
+          if (meta.reason === 'run_ended' || hadService) {
+            endRun();
+          } else if (meta.status === 'waiting_for_service') {
+            waitForService();
+          } else if (!stopped) {
+            loadFrame();
+          }
+        }
         break;
       }
       case 'ui/resource-teardown':
@@ -901,7 +974,7 @@
   setLocale(navigator.language);
   showStatus(() => words.opening);
   request('ui/initialize', {
-    appInfo: { name: 'paraview-view', version: '3.3.20' },
+    appInfo: { name: 'paraview-view', version: '3.3.21' },
     appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
     protocolVersion: PROTOCOL,
   }).then((result) => {
@@ -911,6 +984,7 @@
     notify('ui/notifications/initialized', {});
     notify('ui/notifications/size-changed', { width: document.body.clientWidth, height: 560 });
     serviceUrl = serviceFrom(hostContext);
+    if (serviceUrl) hadService = true;
     if (!stopped) loadFrame();
     const modes = hostContext.availableDisplayModes || [];
     if (modes.includes('fullscreen') && hostContext.displayMode !== 'fullscreen') {
