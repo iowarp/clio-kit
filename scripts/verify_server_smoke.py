@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import itertools
 import json
 import os
 import shutil
@@ -248,8 +249,10 @@ class Smoke:
         async def run() -> dict[str, Any]:
             work = self.workspace(label, path.stem)
             replies = []
-            for index, call in enumerate(case.get("call", [])):
-                server = call["server"]
+            # Consecutive calls to one server share a session (hdf5 keeps the file it
+            # opened); servers hand data to each other only through files in ``work``.
+            steps = itertools.groupby(case.get("call", []), key=lambda c: c["server"])
+            for index, (server, calls) in enumerate(steps):
                 evidence = await self.session(
                     f"{label}-{index}-{server}",
                     server,
@@ -257,7 +260,7 @@ class Smoke:
                     environment=self.server_environment(
                         server, expand(case.get("env", {}), work)
                     ),
-                    calls=[call],
+                    calls=list(calls),
                     work=work,
                 )
                 replies.extend(evidence["calls"])
