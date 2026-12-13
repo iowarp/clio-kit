@@ -417,7 +417,8 @@ class Run:
     async def xq9(self) -> str:
         """Kill the engine."""
         pid = self._engine_pid()
-        os.kill(pid, signal.SIGKILL)
+        # Windows has no SIGKILL; there os.kill ends the process outright for any signal.
+        os.kill(pid, getattr(signal, "SIGKILL", signal.SIGTERM))
         await asyncio.sleep(1.0)
         first = await self.call("run_slicer_script", {"code": "result = 1"})
         text = _text(first)

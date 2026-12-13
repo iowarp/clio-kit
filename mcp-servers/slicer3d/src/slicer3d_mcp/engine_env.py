@@ -47,7 +47,7 @@ def check_system() -> None:
             f"3D Slicer's core has no packages for this system ({mine}). "
             f"The supported systems are {names}. A remote node can run it instead.",
         )
-    if sys.platform.startswith("linux") and not (
+    if config.system_key()[0].startswith("linux") and not (
         ctypes.util.find_library("EGL") or ctypes.util.find_library("OSMesa")
     ):
         raise EnvironmentError_(
