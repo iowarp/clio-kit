@@ -306,8 +306,10 @@ jobs:
         with:
           name: smoke-evidence
           path: |
-            ${{ runner.temp }}/smoke/
-            ${{ runner.temp }}/smoke-py310/
+            ${{ runner.temp }}/smoke/results.json
+            ${{ runner.temp }}/smoke/*.stderr
+            ${{ runner.temp }}/smoke-py310/results.json
+            ${{ runner.temp }}/smoke-py310/*.stderr
           if-no-files-found: ignore
 
   parity:
