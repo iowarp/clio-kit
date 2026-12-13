@@ -347,7 +347,11 @@ def main(argv: list[str] | None = None) -> None:
             joined = simple.Connect(
                 host or "localhost", int(port), timeout=0 if args.join_once else 60
             )
-            if not joined and args.join_once and _takes_connections(host or "localhost", int(port)):
+            if (
+                not joined
+                and args.join_once
+                and _takes_connections(host or "localhost", int(port))
+            ):
                 # Something actively forwards this address (e.g., a relay serve's
                 # stcp/xtcp/ssh link still completing its handshake); wait for the
                 # pvserver to answer instead of giving up on the first attempt.
