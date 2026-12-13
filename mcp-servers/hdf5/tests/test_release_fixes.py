@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 from fastmcp import Client
 
+from hdf5_mcp import server
 from hdf5_mcp.server import mcp
 
 
@@ -256,3 +257,15 @@ def test_visit_scopes_to_a_group_and_partial_reads_take_lists(source, tmp_path):
         assert "start must be integers per axis" in bad
 
     run(path, exercise)
+
+
+def test_data_dir_flag_sets_the_scanned_directory(source, monkeypatch):
+    monkeypatch.setattr(server.config.hdf5, "data_dir", source.parent / "elsewhere")
+    monkeypatch.setattr(mcp, "run", lambda **_: None)
+    monkeypatch.setattr("sys.argv", ["hdf5-mcp", "--data-dir", str(source.parent)])
+    server.main()
+
+    async def exercise(client):
+        return server.client_roots
+
+    assert run(None, exercise) == [source.parent.resolve()]

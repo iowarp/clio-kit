@@ -2348,9 +2348,9 @@ def main():
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     )
 
-    # Set data directory if provided
+    # The config was built at import, so the flag updates it directly
     if args.data_dir:
-        os.environ["HDF5_MCP_DATA_DIR"] = str(args.data_dir)
+        config.hdf5.data_dir = args.data_dir.resolve()
 
     # No need to call initialize() - lifespan handles it
     # Server initialization now happens in lifespan context manager
