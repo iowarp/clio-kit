@@ -22,6 +22,22 @@ from .engine_env import EnvironmentError_, Progress
 START_SECONDS = 180
 
 
+def _loopback_address(text: str) -> str:
+    """Return ``host:port`` for a loopback address, or refuse it typed."""
+    cleaned = text.strip()
+    for prefix in ("http://", "https://"):
+        cleaned = cleaned.removeprefix(prefix)
+    cleaned = cleaned.split("/", 1)[0]
+    host, _, port = cleaned.rpartition(":")
+    if host not in ("127.0.0.1", "localhost") or not port.isdigit() or not 0 < int(port) < 65536:
+        raise EngineError(
+            "endpoint_not_loopback",
+            f"{text!r} is not an address on this machine's loopback. engine_address is "
+            "127.0.0.1:PORT, the port a forward to the engine listens on here.",
+        )
+    return f"127.0.0.1:{int(port)}"
+
+
 class EngineError(Exception):
     """A refusal with a code, shown to the caller as it is."""
 
@@ -68,8 +84,12 @@ class Engine:
                 return
             self._start(progress)
 
-    def attach_to(self, named: str) -> None:
+    def attach_to(self, named: str, address: str | None = None) -> None:
         """Attach through the endpoint record a caller named.
+
+        ``address`` is the engine's address on this machine as the forward reports it
+        now, for a forward that moved to another port after the record was written. It
+        is kept beside the record; a new record without one drops it.
 
         The record holds the engine's secret, so it is taken into this server's
         own folder (mode 0600) and the named file is removed: the secret is then
@@ -78,10 +98,13 @@ class Engine:
         after this server restarts. An engine this server started is stopped
         first (it saves its scene): a server has one engine.
         """
+        if address is not None:
+            address = _loopback_address(address)
         with self._lock:
             kept = config.attached_record()
             source = Path(named).expanduser()
             arrives = source.is_file() and source.resolve() != kept.resolve()
+            moved = address is not None and address != config.attached_address()
             if not arrives:
                 same_file = kept.is_file() and source.resolve() == kept.resolve()
                 if not (same_file or (kept.is_file() and named == config.attached_name())):
@@ -91,7 +114,7 @@ class Engine:
                         "a site writes slicer3d-endpoint.json in its state folder there: "
                         "download that file to this path, then call again.",
                     )
-                if self.attached and self.port is not None:
+                if self.attached and self.port is not None and not moved:
                     return
             else:
                 try:
@@ -112,6 +135,17 @@ class Engine:
                     ) from exc
                 with contextlib.suppress(OSError):
                     source.unlink()
+            note = kept.with_name("address.txt")
+            try:
+                if address is not None:
+                    note.write_text(address, encoding="utf-8")
+                elif arrives:
+                    note.unlink(missing_ok=True)
+            except OSError as exc:
+                raise EngineError(
+                    "state_not_writable",
+                    f"The engine's address could not be kept in {kept.parent} ({exc}).",
+                ) from exc
             if self.process is not None and self.process.poll() is None:
                 self.close()
             self.process = None
@@ -124,7 +158,11 @@ class Engine:
         an engine on this machine."""
         with self._lock:
             was = self.where
-            for path in (config.attached_record(), config.attached_record().with_name("named.txt")):
+            for path in (
+                config.attached_record(),
+                config.attached_record().with_name("named.txt"),
+                config.attached_record().with_name("address.txt"),
+            ):
                 with contextlib.suppress(OSError):
                     path.unlink()
             self.attached = False
@@ -135,12 +173,16 @@ class Engine:
     def _attach(self) -> bool:
         # A record a caller named is kept until another replaces it; else the server's own.
         record = config.attached_record()
+        given = config.attached_address() if record.is_file() else None
         if not record.is_file():
             record = config.endpoint_file()
         if not record.is_file():
             return False
         try:
             found = json.loads(record.read_text("utf-8"))
+            if given:
+                # The forward's current address, which outranks the one written at start.
+                found["address"] = given
             host, _, port = str(found["address"]).rpartition(":")
             token = str(found["token"])
             number = int(port)
@@ -165,9 +207,12 @@ class Engine:
                 "endpoint_not_answering",
                 f"The engine endpoint {found['address']} named in {record} does not "
                 f"answer ({exc.text}). Check that its service is still running and its "
-                "port is still forwarded to this machine. A service that was started "
-                "again has a new endpoint record: download it and name it as engine. "
-                "To run the engine on this machine, remove the record.",
+                "port is still forwarded to this machine. A forward that was started "
+                "again may listen on another port: read the port's current address on "
+                "this machine from what forwards it and pass it as engine_address, "
+                "with the same engine. A service that was started again has a new "
+                "endpoint record: download it and name it as engine. To run the engine "
+                "on this machine, remove the record.",
             ) from exc
         self.attached = True
         self.where = str(found.get("where") or f"a running engine at {found['address']}")

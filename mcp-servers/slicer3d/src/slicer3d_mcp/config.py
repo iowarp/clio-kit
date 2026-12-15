@@ -90,6 +90,20 @@ def attached_name() -> str | None:
         return None
 
 
+def attached_address() -> str | None:
+    """The engine's address on this machine a caller gave after the record was written.
+
+    A forward that was started again may listen on another port than the one the
+    record names; what forwards the port reports the current one, and it is kept
+    beside the record. It holds no secret.
+    """
+    try:
+        text = attached_record().with_name("address.txt").read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return text or None
+
+
 def scene_folder(volume: str, stamp: str) -> Path:
     """A folder for one opening of one volume's scene."""
     key = hashlib.sha256(str(Path(volume)).encode()).hexdigest()[:16]

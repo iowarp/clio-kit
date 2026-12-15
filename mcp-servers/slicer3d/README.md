@@ -21,9 +21,9 @@ slicer; that one is [`slicer`](../slicer/README.md).
 
 | Tool | For | What it does |
 | --- | --- | --- |
-| `open_view(path, engine?)` | model, bound to the view | Attaches to or starts the engine, loads the volume (NRRD, NIfTI, MetaImage, DICOM; not slice images), returns its size and spacing |
+| `open_view(path, engine?, engine_address?)` | model, bound to the view | Attaches to or starts the engine, loads the volume (NRRD, NIfTI, MetaImage, DICOM; not slice images), returns its size and spacing |
 | `run_slicer_script(code)` | model | Runs Python on the open scene as one undo step |
-| `export_label_volume(path, engine?)` | model | Writes the segments as one label volume |
+| `export_label_volume(path, engine?, engine_address?)` | model | Writes the segments as one label volume |
 | `save_scene()` | model and view | Saves the scene with its segment names, returns the path |
 | `capture(view)` | model | A PNG of the axial, coronal, sagittal or 3d view |
 | `view_status(since)` | view only | Returns when the scene changes: segments, voxel counts, where the engine runs |
@@ -91,8 +91,13 @@ The front takes the first of these that applies, and `view_status` says which:
    record that arrives at that path again (the service was restarted) replaces
    it. An engine this server had started is stopped first, saving its scene.
    This is how an engine served on a cluster through clio-relay is used: relay
-   forwards its port to this machine's loopback and its record already names
-   that port.
+   forwards its port to this machine's loopback and its record names the port
+   relay planned at the start. A forward that was started again may listen on
+   another port; `engine_address` (`127.0.0.1:PORT`, as relay reports it) is
+   then given with `engine`, kept beside the record, and outranks the record's
+   address until another record is named. The record is never edited. The
+   record is downloaded outside the host's workspace (a conversation's scratch
+   folder): a host that keeps workspace files as outputs would keep the secret.
 2. **A running engine's endpoint is given to the server itself.** A file names it:
    `{"address": "127.0.0.1:PORT", "token": "..."}`, at the path in
    `SLICER3D_ENGINE_ENDPOINT` or at `endpoint.json` in the server's state

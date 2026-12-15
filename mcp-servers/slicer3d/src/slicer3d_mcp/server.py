@@ -92,7 +92,15 @@ ENGINE_FIELD = Field(
     "here. The paths of the call are then paths on the engine's machine. The record "
     "holds the engine's secret: never read or print it. This server takes it into its "
     "own folder and removes the file; keep naming the same path on every later call "
-    "that has a path. The engine stays the one in use until another record is named."
+    "that has a path. The engine stays the one in use until another record is named. "
+    "Download the record into the conversation's scratch folder, never the workspace: "
+    "a file in the workspace is kept as an output, and this one is a secret."
+)
+ENGINE_ADDRESS_FIELD = Field(
+    description="The engine's address on this machine as its forward reports it now "
+    "(127.0.0.1:PORT), given with engine. Needed only when the engine does not answer "
+    "at the address in its record: a forward that was started again may listen on "
+    "another port. It is kept until another record is named. Never edit the record."
 )
 
 
@@ -183,6 +191,7 @@ async def open_view(
         ),
     ] = False,
     engine: Annotated[str | None, ENGINE_FIELD] = None,
+    engine_address: Annotated[str | None, ENGINE_ADDRESS_FIELD] = None,
 ) -> ToolResult:
     """Load a volume and show it in a live 3D Slicer view: three slice views and a
     3D view, with the segment editor the person paints in.
@@ -201,7 +210,7 @@ async def open_view(
 
     if engine:
         try:
-            await asyncio.to_thread(_engine.attach_to, engine)
+            await asyncio.to_thread(_engine.attach_to, engine, engine_address)
         except EngineError as exc:
             raise _fail(exc) from exc
     _refuse_slice_image(path)
@@ -386,6 +395,7 @@ async def export_label_volume(
         Field(description="Where to write the label volume (.nrrd), on the engine's machine."),
     ],
     engine: Annotated[str | None, ENGINE_FIELD] = None,
+    engine_address: Annotated[str | None, ENGINE_ADDRESS_FIELD] = None,
 ) -> ToolResult:
     """Write every segment into one label volume: an NRRD file of integer labels in
     x, y, z order, with the voxel spacing and origin in its header and the segment
@@ -393,7 +403,7 @@ async def export_label_volume(
     file every later step reads."""
     if engine:
         try:
-            await asyncio.to_thread(_engine.attach_to, engine)
+            await asyncio.to_thread(_engine.attach_to, engine, engine_address)
         except EngineError as exc:
             raise _fail(exc) from exc
     if not _engine.attached:

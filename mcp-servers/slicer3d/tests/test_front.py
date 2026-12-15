@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import socket
 from pathlib import Path
 
 import pytest
@@ -350,3 +351,75 @@ async def test_a_slice_image_is_refused_before_any_engine(tmp_path: Path, name: 
     assert result.is_error and "[slice_images_not_read]" in result.content[0].text
     assert "NRRD" in result.content[0].text
     assert not (tmp_path / "cache").exists() and server._engine.process is None
+
+
+async def test_a_forward_that_moved_is_reached_by_the_address_given(
+    tmp_path: Path, served_engine: _FakeEngine
+) -> None:
+    """The record keeps the port named at the start; the forward may listen on another."""
+    named = tmp_path / "scratch" / "slicer3d-endpoint.json"
+    named.parent.mkdir(parents=True)
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        stale = probe.getsockname()[1]
+    written = {"address": f"127.0.0.1:{stale}", "token": served_engine.TOKEN, "where": "node07"}
+    named.write_text(json.dumps(written))
+    site_path = "/mnt/data/scan/part.nrrd"
+    async with Client(server.mcp) as client:
+        refused = await client.call_tool_mcp("open_view", {"path": site_path, "engine": str(named)})
+        assert refused.is_error and "[endpoint_not_answering]" in refused.content[0].text
+        assert "engine_address" in refused.content[0].text
+        opened = await client.call_tool_mcp(
+            "open_view",
+            {
+                "path": site_path,
+                "engine": str(named),
+                "engine_address": f"127.0.0.1:{served_engine.port}",
+            },
+        )
+        again = await client.call_tool_mcp("open_view", {"path": site_path, "engine": str(named)})
+    assert not opened.is_error, opened.content[0].text
+    assert not again.is_error, again.content[0].text
+    kept = tmp_path / "state" / "attached" / "endpoint.json"
+    # The record is as the service wrote it; the address given is kept beside it.
+    assert json.loads(kept.read_text()) == written and not named.exists()
+    assert kept.with_name("address.txt").read_text() == f"127.0.0.1:{served_engine.port}"
+    assert opened.meta[server.SERVICE_META]["port"] == served_engine.port
+    assert served_engine.TOKEN not in opened.content[0].text
+
+
+async def test_a_new_record_drops_the_address_given_for_the_last(
+    tmp_path: Path, served_engine: _FakeEngine
+) -> None:
+    first = served_engine.record(tmp_path / "scratch" / "one.json")
+    async with Client(server.mcp) as client:
+        await client.call_tool_mcp(
+            "open_view",
+            {
+                "path": "/mnt/a.nrrd",
+                "engine": str(first),
+                "engine_address": f"127.0.0.1:{served_engine.port}",
+            },
+        )
+        note = tmp_path / "state" / "attached" / "address.txt"
+        assert note.is_file()
+        second = served_engine.record(tmp_path / "scratch" / "two.json")
+        result = await client.call_tool_mcp(
+            "open_view", {"path": "/mnt/a.nrrd", "engine": str(second)}
+        )
+    assert not result.is_error, result.content[0].text
+    assert not note.exists()
+
+
+@pytest.mark.parametrize("address", ["10.0.0.5:8080", "127.0.0.1", "127.0.0.1:0", "node07:41077"])
+async def test_an_engine_address_off_loopback_is_refused(
+    tmp_path: Path, served_engine: _FakeEngine, address: str
+) -> None:
+    named = served_engine.record(tmp_path / "scratch" / "slicer3d-endpoint.json")
+    async with Client(server.mcp) as client:
+        result = await client.call_tool_mcp(
+            "open_view",
+            {"path": "/mnt/a.nrrd", "engine": str(named), "engine_address": address},
+        )
+    assert result.is_error and "[endpoint_not_loopback]" in result.content[0].text
+    assert named.is_file(), "a refused call takes nothing"
