@@ -79,6 +79,7 @@ includes an actual compression round-trip check and troubleshooting steps.
 | `clio-geoscience` | Geospatial, terrain and seismic analysis, a 3D globe and NASA Earthdata |
 | `clio-electronics` | Circuit simulation with the installed SPICE simulator, with waveform plots |
 | `clio-home` | Your Home Assistant: sensors and their history, devices and automations |
+| `clio-imaging` | Segmenting CT and other image volumes in 3D Slicer, by hand and by script |
 | `clio-fabrication` | Slicing models for 3D printing with the installed slicer, layer by layer |
 | `clio-research` | Literature, a PDF viewer, public datasets and operator catalogues |
 

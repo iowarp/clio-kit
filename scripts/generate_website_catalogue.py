@@ -52,6 +52,11 @@ WORKFLOWS = {
         "Fabrication",
         "Slice a model with the slicer you have and check every layer before printing.",
     ),
+    "clio-imaging": (
+        "Segment a scan",
+        "Imaging",
+        "Open an image volume in 3D Slicer and segment it by hand and by script on one scene.",
+    ),
     "clio-electronics": (
         "Simulate a circuit",
         "Electronics",

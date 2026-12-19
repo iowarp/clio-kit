@@ -115,6 +115,14 @@ SERVER_TAGS: dict[str, list[str]] = {
         "marine-heatwave",
         "mom6",
     ],
+    "slicer3d": [
+        "3d-slicer",
+        "segmentation",
+        "ct",
+        "medical-imaging",
+        "trame",
+        "mcp-apps",
+    ],
     "slicer": [
         "3d-printing",
         "slicer",

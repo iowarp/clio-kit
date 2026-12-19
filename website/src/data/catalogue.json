@@ -3368,6 +3368,105 @@
       }
     },
     {
+      "id": "mcp/slicer3d",
+      "kind": "mcp",
+      "name": "slicer3d",
+      "title": "Slicer3d",
+      "description": "Segment CT and other volumes in 3D Slicer in a live view, with the agent working on the same scene.",
+      "publisher": "clio-kit",
+      "origin": "Maintained",
+      "version": "1.0.0",
+      "category": "Imaging",
+      "source": "https://github.com/iowarp/clio-kit",
+      "path": "mcp-servers/slicer3d",
+      "members": [],
+      "servers": [],
+      "tags": [
+        "3d-slicer",
+        "segmentation",
+        "ct",
+        "medical-imaging",
+        "trame",
+        "mcp-apps"
+      ],
+      "clients": [
+        "codex",
+        "opencode",
+        "cursor",
+        "antigravity",
+        "claude-code",
+        "vscode",
+        "other"
+      ],
+      "license": "BSD-3-Clause",
+      "docs": "/docs/mcps/slicer3d",
+      "evidence": "Locked runtime",
+      "icon": "🩻",
+      "componentTypes": [
+        "mcp"
+      ],
+      "installation": "launcher",
+      "nativePackage": "clio-slicer3d",
+      "summary": "Segment CT and other volumes in 3D Slicer in a live view, with the agent working on the same scene.",
+      "mcpSettings": {
+        "codex": {
+          "command": "clio-kit",
+          "args": [
+            "mcp-server",
+            "slicer3d"
+          ],
+          "startup_timeout_sec": 300
+        },
+        "opencode": {
+          "type": "local",
+          "command": [
+            "clio-kit",
+            "mcp-server",
+            "slicer3d"
+          ],
+          "enabled": true,
+          "timeout": 120000
+        },
+        "cursor": {
+          "command": "clio-kit",
+          "args": [
+            "mcp-server",
+            "slicer3d"
+          ]
+        },
+        "antigravity": {
+          "command": "clio-kit",
+          "args": [
+            "mcp-server",
+            "slicer3d"
+          ]
+        },
+        "claude-code": {
+          "command": "clio-kit",
+          "args": [
+            "mcp-server",
+            "slicer3d"
+          ],
+          "type": "stdio"
+        },
+        "vscode": {
+          "command": "clio-kit",
+          "args": [
+            "mcp-server",
+            "slicer3d"
+          ],
+          "type": "stdio"
+        },
+        "other": {
+          "command": "clio-kit",
+          "args": [
+            "mcp-server",
+            "slicer3d"
+          ]
+        }
+      }
+    },
+    {
       "id": "mcp/slurm",
       "kind": "mcp",
       "name": "slurm",
@@ -6083,6 +6182,54 @@
         "vscode": true
       },
       "summary": "Install a code, wrap it in a pipeline, submit it, and follow it on a cluster."
+    },
+    {
+      "id": "workflow/clio-imaging",
+      "kind": "plugin",
+      "name": "clio-imaging",
+      "title": "Segment a scan",
+      "description": "Open a CT or other image volume in 3D Slicer and segment it, by hand and by script on one scene.",
+      "publisher": "clio-kit",
+      "origin": "Maintained",
+      "version": "1.0.0",
+      "category": "Imaging",
+      "source": "https://github.com/iowarp/clio-kit",
+      "path": "plugins/clio-imaging/.claude-plugin/plugin.json",
+      "members": [
+        "mcp/slicer3d"
+      ],
+      "servers": [
+        "clio-slicer3d"
+      ],
+      "tags": [],
+      "clients": [
+        "codex",
+        "opencode",
+        "cursor",
+        "antigravity",
+        "claude-code",
+        "vscode"
+      ],
+      "license": "BSD-3-Clause",
+      "docs": "/docs/marketplace",
+      "evidence": "Membership from manifest",
+      "outcome": "Open an image volume in 3D Slicer and segment it by hand and by script on one scene.",
+      "componentTypes": [
+        "mcp"
+      ],
+      "installation": "native-package",
+      "nativePackage": "clio-imaging",
+      "role": "Workflow plugin",
+      "projectInstall": true,
+      "clientSupport": {
+        "codex": true,
+        "opencode": true,
+        "cursor": true,
+        "antigravity": true,
+        "claude-code": true,
+        "vscode": true
+      },
+      "summary": "Open a CT or other image volume in 3D Slicer and segment it, by hand and by script on one scene."
     },
     {
       "id": "workflow/clio-performance",
