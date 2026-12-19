@@ -1,0 +1,19 @@
+# A committed operator catalog is validated (fingerprints recomputed), searched and described.
+
+[env]
+SCIENTIFIC_CATALOG_FILE = "{work}/catalog.json"
+
+[[call]]
+tool = "scientific_dataset_search"
+arguments = { query = "asteroid impact", page_size = 10 }
+expect = [
+  "deep-water-impact-2018",
+  "\"total_matches\":1",
+  "\"member_count\":3",
+  "938ccc6e983649d51f6d227ef9e030eeebbcc14cb87b0430f1b174ce3d00cd5d",
+]
+
+[[call]]
+tool = "scientific_dataset_describe"
+arguments = { dataset_id = "red-sea-eddies-2020" }
+expect = ["red-sea-eddies-2020", "/site/data/redsea-001.vti", "jarvis.dataset-descriptor.v1"]

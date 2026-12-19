@@ -1,0 +1,10 @@
+# Clips a hand-made 2 x 3 NetCDF3 depth grid at 350 m: two cells change and the edited grid's maximum is 350.
+[[call]]
+tool = "grid_edit"
+arguments = { path = "{work}/depth.nc", edits = [{ op = "clip", max = 350, wet = "positive" }] }
+expect = ["2 cell changes", "depth.edited.nc"]
+
+[[call]]
+tool = "grid_open"
+arguments = { path = "{work}/depth.edited.nc" }
+expect = ["2 x 3 cells", "[0.0, 350.0]"]

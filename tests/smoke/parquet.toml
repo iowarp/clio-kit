@@ -1,0 +1,18 @@
+# Aggregates a committed 5-row Parquet file (stations s1-s3, integer energy): per-station sums are 1234, 5678 and 9012, a filtered total is 15890, and an invalid filter is refused.
+# stations.parquet was written with pyarrow: station = [s1, s2, s1, s2, s3], energy (int64) = [1200, 5000, 34, 678, 9012], quality (float64) = [1.0, null, 0.5, 0.25, null].
+
+[[call]]
+tool = "aggregate_column_tool"
+arguments = { file_path = "{work}/stations.parquet", column_name = "energy", operation = "sum", group_by = "station" }
+expect = ["1234", "5678", "9012", "groups_truncated"]
+
+[[call]]
+tool = "aggregate_column_tool"
+arguments = { file_path = "{work}/stations.parquet", column_name = "energy", operation = "sum", filter_json = "{\"column\": \"energy\", \"op\": \"greater\", \"value\": 100}" }
+expect = ["15890"]
+
+[[call]]
+tool = "aggregate_column_tool"
+arguments = { file_path = "{work}/stations.parquet", column_name = "energy", operation = "sum", filter_json = "{\"column\": \"energy\", \"op\": \"typo\", \"value\": 1}" }
+error = true
+expect = ["Invalid filter"]

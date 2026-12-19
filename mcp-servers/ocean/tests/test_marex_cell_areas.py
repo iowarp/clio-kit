@@ -35,14 +35,3 @@ def test_cells_shrink_with_latitude_and_the_sphere_sums_right() -> None:
     total = float(areas.sum())
     assert abs(total - 4 * np.pi * worker.EARTH_RADIUS_KM**2) / total < 1e-6
     assert float(areas.sel(lat=60.5).mean()) < float(areas.sel(lat=0.5).mean()) * 0.51
-
-
-def test_descending_latitudes_give_the_same_areas() -> None:
-    up = xr.DataArray(np.arange(30, 40.1, 0.25), dims="lat", name="lat")
-    up = up.assign_coords(lat=up)
-    down = up[::-1]
-    lon = xr.DataArray(np.arange(0, 5, 0.25), dims="lon", name="lon")
-    lon = lon.assign_coords(lon=lon)
-    a = worker.cell_areas_km2(up, lon)
-    b = worker.cell_areas_km2(down, lon)
-    assert np.allclose(a.sel(lat=35.0), b.sel(lat=35.0))

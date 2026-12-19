@@ -98,6 +98,12 @@ only-include = [
     "pyproject.toml"
 ]
 
+[tool.ruff]
+# CI runs this one pinned ruff over the whole repository; servers keep their
+# own [tool.ruff] settings. Spack recipes rely on Spack's star import, the
+# website's demo scripts are static assets, and Markdown examples are prose.
+extend-exclude = ["spack-repo", "website/static", "*.md"]
+
 [tool.ruff.lint]
 # ruff 0.16 widened the implicit default rule set; keep the rules the
 # launcher has been checked against (the pre-0.16 defaults).

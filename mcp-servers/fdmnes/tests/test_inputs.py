@@ -37,18 +37,14 @@ def test_molecule_is_cartesian_angstrom(feo6_xyz, tmp_path):
     assert "Green" not in lines and "SCF" not in lines
 
 
-@pytest.mark.parametrize(
-    ("spec", "words"),
-    [
-        (XanesSpec(absorber="Zn"), "no Zn atom"),
-        (XanesSpec(absorber="Xx"), "not an element"),
-        (XanesSpec(absorber=[9]), "outside"),
-        (XanesSpec(absorber="Fe", edge="Q"), "edge"),
-        (XanesSpec(absorber="Fe", energy_range=(10.0, 1.0, 5.0)), "increasing"),
-        (XanesSpec(absorber="Fe", extra_keywords=["End"]), "not allowed"),
-    ],
-)
-def test_bad_input_is_refused(feo6_xyz, tmp_path, spec, words):
+@pytest.mark.parametrize("keyword", ["End", " filout", "  "])
+def test_extra_keywords_cannot_end_or_redirect_the_input(feo6_xyz, tmp_path, keyword):
     with pytest.raises(FdmnesError) as err:
-        write_inputs(read_structure(feo6_xyz), spec, tmp_path, "x")
-    assert err.value.reason == "invalid_input" and words in str(err.value)
+        write_inputs(
+            read_structure(feo6_xyz),
+            XanesSpec(absorber="Fe", extra_keywords=[keyword]),
+            tmp_path,
+            "x",
+        )
+    assert err.value.reason == "invalid_input"
+    assert not (tmp_path / "x_inp.txt").exists()

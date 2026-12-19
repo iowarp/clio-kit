@@ -1,0 +1,8 @@
+# Heat-wave detection on a 2000-2003 daily series flat at 20 with a planted 5-day 30-degree run (2003-07-10..14) and a 2-day one: exactly one event of 5 days.
+[env]
+WEATHER_MCP_OUTPUT_DIR = "{work}/out"
+
+[[call]]
+tool = "threshold_events"
+arguments = { series = "{work}/t2m_daily.csv", column = "t2m", baseline = [2000, 2002], daily_statistic = "max", percentile = 90, min_duration = 3, output_dir = "{work}/out" }
+expect = ["1 events above the 90th percentile of daily max for at least 3 days (baseline 2000-2002)", '"events":1', '"duration_days":5', '"start":"2003-07-10']

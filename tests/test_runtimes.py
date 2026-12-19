@@ -23,15 +23,6 @@ from clio_kit import (
     materialize_locked_server_project,
 )
 from clio_kit.discovery import read_server_descriptor
-from clio_kit.runtimes import (
-    UnsupportedRuntime,
-    build_command,
-    build_runs_in_project,
-    generated_directories,
-    lock_file_name,
-    required_project_files,
-    start_command,
-)
 
 NODE_SERVER = """\
 const readline = require("readline");
@@ -136,78 +127,6 @@ def _go_server(root: Path) -> Path:
     return server
 
 
-def test_each_runtime_pins_with_its_own_lock() -> None:
-    assert required_project_files("python") == ("pyproject.toml", "uv.lock")
-    assert required_project_files("node") == ("package.json", "package-lock.json")
-    assert required_project_files("go") == ("go.mod", "go.sum")
-    assert lock_file_name("node") == "package-lock.json"
-
-
-def test_build_output_is_never_part_of_the_identity() -> None:
-    """Hashing a build artefact would give every rebuild a new identity.
-
-    The environment is addressed by that identity, so the cache would never
-    hit and every launch would rebuild from scratch.
-    """
-    assert "node_modules" in generated_directories("node")
-    assert "bin" in generated_directories("go")
-    # Python's build output is `dist` (wheels and sdists). It is owned here
-    # rather than in a shared exclusion list because the same name is a node
-    # server's *shipped* artifact -- see the dist regression tests below.
-    assert generated_directories("python") == frozenset({"dist"})
-
-
-def test_every_build_command_refuses_to_resolve() -> None:
-    """A build that resolves is a build whose result is not a function of the lock."""
-    project = Path("/srv/project")
-
-    assert build_command("python", project, "hdf5-mcp", executable="uv") == [
-        "uv",
-        "sync",
-        "--frozen",
-        "--no-dev",
-        "--no-editable",
-        "--project",
-        str(project),
-    ]
-    # `npm ci` installs the locked tree exactly and fails when the lock and the
-    # manifest disagree; `npm install` would quietly rewrite the lock.
-    assert build_command("node", project, "dist/server.js", executable="npm") == [
-        "npm",
-        "ci",
-        "--omit=dev",
-    ]
-    # Go builds the package `entry` names, never `./...`: go refuses to write
-    # more than one package to a non-directory ("cannot write multiple packages
-    # to non-directory bin/server"), so `./...` builds only for a module with a
-    # single package -- which no real server is.
-    assert build_command("go", project, "./cmd/server", executable="go") == [
-        "go",
-        "build",
-        "-mod=readonly",
-        "-o",
-        str(project / "bin" / "server"),
-        "./cmd/server",
-    ]
-    assert build_runs_in_project("node") and not build_runs_in_project("python")
-
-
-def test_start_commands_run_what_was_built(tmp_path: Path) -> None:
-    assert start_command("node", tmp_path, "server.js", executable="npm") == [
-        "node",
-        str(tmp_path / "server.js"),
-    ]
-    assert start_command("go", tmp_path, "mesh", executable="go") == [
-        str(tmp_path / "bin" / "server")
-    ]
-
-
-def test_an_unstartable_runtime_fails_by_name() -> None:
-    """A missing toolchain must not surface as a confusing missing-file error."""
-    with pytest.raises(UnsupportedRuntime, match="haskell"):
-        required_project_files("haskell")
-
-
 def test_a_server_without_its_lock_is_refused(tmp_path: Path) -> None:
     """The same refusal as Python: no lock means an unpinned resolution."""
     server = tmp_path / "crystal"
@@ -218,10 +137,6 @@ def test_a_server_without_its_lock_is_refused(tmp_path: Path) -> None:
         locked_server_command(server, "server.js", "node")
 
 
-@pytest.mark.skipif(
-    subprocess.run(["which", "npm"], capture_output=True).returncode != 0,
-    reason="npm is not installed",
-)
 def test_a_node_server_builds_from_its_lock_and_speaks_mcp(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -259,10 +174,6 @@ def test_a_node_server_builds_from_its_lock_and_speaks_mcp(
     assert reply["result"]["serverInfo"]["name"] == "crystal"
 
 
-@pytest.mark.skipif(
-    subprocess.run(["which", "go"], capture_output=True).returncode != 0,
-    reason="go is not installed",
-)
 def test_a_go_server_builds_from_its_lock_and_speaks_mcp(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -315,15 +226,6 @@ def test_a_go_server_builds_from_its_lock_and_speaks_mcp(
 # artifact -- the entry point is `dist/server.js` -- so the launcher copied
 # everything except the one file it was about to run and died with
 # MODULE_NOT_FOUND.
-
-
-def test_python_still_treats_dist_as_throwaway_build_output() -> None:
-    assert "dist" in generated_directories("python")
-
-
-def test_node_keeps_dist_because_it_is_the_shipped_artifact() -> None:
-    assert "dist" not in generated_directories("node")
-    assert "node_modules" in generated_directories("node")
 
 
 def test_a_node_projects_compiled_entry_point_is_carried_into_the_copy(

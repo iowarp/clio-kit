@@ -5,8 +5,7 @@ validation and paging: that module's artifact page is a content-free
 manifest by design (identity, role, state, location only). This module adds
 one narrow, additive capability on top of it -- reading a bounded tail of a
 log artifact's own file -- kept in its own module rather than appended to
-either ``artifacts.py`` or the already-oversized ``jarvis_handler.py`` (see
-``scripts/check_file_size.py``'s per-file ratchet).
+either ``artifacts.py`` or the already-large ``jarvis_handler.py``.
 
 A failed execution's own generated logs are the single most useful thing an
 agent can read after a terminal failure. Only ``role="log"`` artifacts are

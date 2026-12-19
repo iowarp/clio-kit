@@ -68,6 +68,13 @@ them. Each entry below names the setting that restores the old behaviour.
   takes lxml-html-clean 0.4.7 and copernicus takes semver 3.2.1. PyTables has
   no fixed release for its HDF5 attribute unpickling (CVE-2026-134019); pandas
   only writes HDF5, so its audit lists that advisory as reviewed.
+- **slurm lists queues that hold a pending array**: squeue prints an array's
+  waiting tasks as one row such as `12345_[1-10%2]`. `slurm_list` and the
+  cluster queue view refused that id and failed the whole call; they now report
+  it. Describe and cancel still take a single job id.
+- **hdf5 `--data-dir` takes effect**: the flag was read after the configuration
+  was built, so the server scanned the default directory instead. It now
+  overrides `HDF5_MCP_DATA_DIR`.
 - **paraview 3.3.21, honest slice rendering, midspan slice origin and run-ended views**:
   `_deliver_for` no longer forces `RemoteRenderThreshold = 0.0` for growing
   sources on a joined pvserver, and `geometry_mb()` measures each visible
@@ -380,14 +387,6 @@ them. Each entry below names the setting that restores the old behaviour.
   destructive and idempotent hints and carries tags, and the server offers an
   `explore_dataset` prompt that opens a dataset, measures it and captures the
   view.
-- **Clio Coder support removed**: Clio Coder is archived. The
-  `clio-coder-skills` plugin and its 39 adapted skills are gone, so
-  `clio-kit skill install --bundle clio-coder` and
-  `claude plugin install clio-coder-skills@clio-kit` no longer resolve. The
-  catalogue no longer federates the `iowarp/clio-coder` marketplace, so its
-  upstream packages such as `scientific-debugging` and `materio` are no longer
-  indexed. Client guides and tutorials no longer cover Clio Coder.
-  Previously installed copies stay where they are; remove them by hand.
 
 ## 2.13.0 - 2026-11-19
 
@@ -532,8 +531,8 @@ version row. Its changes ship in 2.12.2.
 ## 2.12.0 - 2026-11-08
 
 Five servers gain tool behavior found by running them through a coding agent
-(Clio Coder) on planted scientific datasets. Every other server takes a patch
-release for the joserfc 1.7.7 and pyasn1 0.6.5 lock updates (#398).
+on planted scientific datasets. Every other server takes a patch release for the
+joserfc 1.7.7 and pyasn1 0.6.5 lock updates (#398).
 
 - **adios 2.3.0**: new `variable_stats` gives per-step min, max, mean and std
   with the index of each extreme in one call. `read_variable_at_step` reads
@@ -581,7 +580,7 @@ the selective-installation layout remain the ones published in 2.11.0.
 
 CLIO Kit now provides a meta-marketplace with 22 MCP servers, six workflow
 bundles, 60 portable Agent Skills (20 workflow skills, the dataset-report
-skill and 39 adapted Clio Coder skills), and two Claude Code agent definitions.
+skill and 39 adapted coding skills), and two Claude Code agent definitions.
 External authors can validate and submit plugin entries; indexed marketplace
 collections compile into a versioned catalogue with recorded provenance.
 Node/TypeScript and Go projects can use the locked local-project launcher.

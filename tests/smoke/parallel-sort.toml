@@ -1,0 +1,12 @@
+# Sorting a real out-of-order log under the allowed root returns its valid lines in timestamp order and sets aside the untimestamped line.
+[env]
+PARALLEL_SORT_MCP_ALLOWED_ROOTS = "{work}"
+
+[[call]]
+tool = "sort_log_by_timestamp"
+arguments = { log_file = "{work}/app.log" }
+expect = [
+  '"2024-03-01 08:00:00 INFO solver started","2024-03-01 09:30:00 WARN residual above tolerance","2024-03-01 12:00:00 ERROR checkpoint write failed on rank 3"',
+  '"valid_lines":3',
+  '"invalid_lines":1',
+]

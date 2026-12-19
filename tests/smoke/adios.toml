@@ -1,0 +1,11 @@
+# Real ADIOS2 reads of a committed BP5 file: the string variable and the global string-array attribute.
+
+[[call]]
+tool = "inspect_variables"
+arguments = { filename = "{work}/data2.bp" }
+expect = ["greeting"]
+
+[[call]]
+tool = "inspect_attributes"
+arguments = { filename = "{work}/data2.bp" }
+expect = ["labels", "apple", "banana", "cherry"]

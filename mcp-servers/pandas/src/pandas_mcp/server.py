@@ -589,7 +589,7 @@ logger = logging.getLogger(__name__)
 
 mcp: FastMCP = FastMCP(
     "pandas",
-    version="2.4.2",  # keep equal to clio-server.toml (tests/test_release_regressions.py)
+    version="2.4.2",  # keep equal to clio-server.toml
     instructions=(
         "Performs data analysis operations using pandas DataFrames. "
         "Load CSV/Excel files, compute statistics, filter data, group and aggregate, "

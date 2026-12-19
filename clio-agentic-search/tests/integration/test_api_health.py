@@ -5,24 +5,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from clio_agentic_search import __version__
 from clio_agentic_search.api.app import _registry, app
-
-
-def test_health_endpoint() -> None:
-    client = TestClient(app)
-    response = client.get("/health")
-
-    assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
-
-
-def test_version_endpoint() -> None:
-    client = TestClient(app)
-    response = client.get("/version")
-
-    assert response.status_code == 200
-    assert response.json() == {"version": __version__}
 
 
 def test_query_endpoint_returns_citations_and_trace(

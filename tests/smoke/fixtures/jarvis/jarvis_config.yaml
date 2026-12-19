@@ -1,0 +1,3 @@
+# An initialized JARVIS root: config, private and shared dirs default to JARVIS_ROOT.
+current_pipeline: null
+hostfile: null

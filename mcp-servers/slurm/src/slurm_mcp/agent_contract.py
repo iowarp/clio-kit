@@ -101,6 +101,10 @@ RecordLimit = Annotated[
 _NATIVE_JOB_ID = re.compile(
     r"^[1-9][0-9]*(?:_[0-9]+)?(?:\+[0-9]+)?(?:\.(?:batch|extern|[0-9]+))?$"
 )
+# squeue prints a pending array's unstarted tasks as one row, 12345_[1-10%2], and
+# shortens a long task list with "...". The row names many tasks, so this form is
+# reported back in listings but never accepted as a lookup or cancel input.
+_PENDING_ARRAY_ID = re.compile(r"^[1-9][0-9]*_\[[0-9][0-9,:%.-]*\]$")
 _ARRAY_SPEC = re.compile(
     r"^[0-9]+(?:-[0-9]+(?::[1-9][0-9]*)?)?(?:%[1-9][0-9]*)?"
     r"(?:,[0-9]+(?:-[0-9]+(?::[1-9][0-9]*)?)?(?:%[1-9][0-9]*)?)*$"
@@ -320,6 +324,14 @@ def validate_native_job_id(job_id: str) -> str:
     return normalized
 
 
+def validate_listed_job_id(job_id: str) -> str:
+    """Validate a job identifier as squeue lists it, pending arrays included."""
+    normalized = job_id.strip()
+    if _PENDING_ARRAY_ID.fullmatch(normalized):
+        return normalized
+    return validate_native_job_id(normalized)
+
+
 def validate_array_spec(array: str | None) -> str | None:
     """Validate a Slurm array specification before writing it to a script."""
     if array is None:
@@ -481,7 +493,7 @@ def list_jobs(
             raise ToolError("Slurm job listing contained a non-object job record")
         jobs.append(
             SlurmJobSummary(
-                scheduler_native_id=validate_native_job_id(str(raw.get("job_id", ""))),
+                scheduler_native_id=validate_listed_job_id(str(raw.get("job_id", ""))),
                 state=str(raw.get("state", "UNKNOWN")),
                 name=str(raw.get("name", "")),
                 user=str(raw.get("user", "")),
@@ -668,7 +680,7 @@ def cluster_snapshot(
     ]
     queue = [
         SlurmQueueJob(
-            scheduler_native_id=validate_native_job_id(str(raw.get("job_id", ""))),
+            scheduler_native_id=validate_listed_job_id(str(raw.get("job_id", ""))),
             state=str(raw.get("state", "UNKNOWN")),
             name=str(raw.get("name", "")),
             user=str(raw.get("user", "")),

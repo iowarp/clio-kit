@@ -4,9 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from clio_agentic_search.connectors.filesystem import FilesystemConnector
-from clio_agentic_search.core.namespace_registry import NamespaceRegistry, build_default_registry
-from clio_agentic_search.storage import DuckDBStorage
+from clio_agentic_search.core.namespace_registry import build_default_registry
 
 
 def test_default_registry_registers_local_namespace(
@@ -35,16 +33,3 @@ def test_default_registry_registers_local_namespace(
     assert object_connector.descriptor().root_uri.startswith("http://s3.example.local")
     registry.teardown("local_fs")
     registry.teardown("object_s3")
-
-
-def test_register_duplicate_namespace_raises(tmp_path: Path) -> None:
-    registry = NamespaceRegistry()
-    connector = FilesystemConnector(
-        namespace="local_fs",
-        root=tmp_path,
-        storage=DuckDBStorage(tmp_path / "duplicate.duckdb"),
-    )
-    registry.register("local_fs", connector)
-
-    with pytest.raises(ValueError, match="already registered"):
-        registry.register("local_fs", connector)

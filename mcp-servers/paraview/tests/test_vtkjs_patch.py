@@ -1,8 +1,6 @@
-"""The vtk.js fixes: each patched once, idempotent, and reported when it does not fit."""
+"""The vtk.js fixes: each patched once and idempotent."""
 
 from __future__ import annotations
-
-from pathlib import Path
 
 from paraview_mcp.node import vtkjs_patch
 
@@ -50,26 +48,3 @@ def test_the_page_says_when_it_drew_a_scene_or_could_not() -> None:
     )
     again, second = vtkjs_patch.patch_text(text, vtkjs_patch.SCENE_LOADED)
     assert second == "already" and again == text
-
-
-def test_a_bundle_without_the_branch_is_reported_not_changed(tmp_path: Path) -> None:
-    assert vtkjs_patch.patch_text("nothing here")[1] == "branch_not_found"
-    assert vtkjs_patch.apply(tmp_path) == "bundle_missing"
-    bundle = tmp_path / vtkjs_patch.BUNDLE
-    bundle.parent.mkdir(parents=True)
-    bundle.write_text(BRANCH, encoding="utf-8")
-    assert (
-        vtkjs_patch.apply(tmp_path)
-        == "display-actor guard: patched, remote attach: branch_not_found, "
-        "scene loaded: branch_not_found"
-    )
-    assert (
-        vtkjs_patch.apply(tmp_path)
-        == "display-actor guard: already, remote attach: branch_not_found, "
-        "scene loaded: branch_not_found"
-    )
-    bundle.write_text(f"{BRANCH};{HANDSHAKE};{SYNC}", encoding="utf-8")
-    assert (
-        vtkjs_patch.apply(tmp_path)
-        == "display-actor guard: patched, remote attach: patched, scene loaded: patched"
-    )

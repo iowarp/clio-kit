@@ -1,0 +1,6 @@
+# Resolving "caffeine" against the live public PubChem API returns its CID 2519 and formula.
+
+[[call]]
+tool = "resolve_name"
+arguments = { name = "caffeine" }
+expect = ["2519", "C8H10N4O2"]

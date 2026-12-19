@@ -7,7 +7,6 @@ from pathlib import Path
 import pytest
 
 CAFFEINE = "CN1C=NC2=C1C(=O)N(C(=O)N2C)C"
-ASPIRIN = "CC(=O)OC1=CC=CC=C1C(=O)O"
 
 
 def render(smiles: str, path: Path, size: int = 400) -> Path:

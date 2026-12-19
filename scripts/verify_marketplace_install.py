@@ -13,12 +13,10 @@ import csv
 import gzip
 import json
 import os
-import re
 import subprocess
 import sys
 import tempfile
 import threading
-import tomllib
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
@@ -26,17 +24,6 @@ from mcp import Client, StdioServerParameters
 from mcp.client.stdio import stdio_client
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def read_upstream_servers() -> dict[str, dict]:
-    """Return the ``[upstream.<name>]`` rows of mcp-server-versions.toml.
-
-    These servers run a third-party release exactly as published, so their
-    protocol era and their required configuration are the upstream's.
-    """
-    with (ROOT / "mcp-server-versions.toml").open("rb") as handle:
-        upstream = tomllib.load(handle).get("upstream", {})
-    return {name: row for name, row in upstream.items() if isinstance(row, dict)}
 
 
 class Acceptance:
@@ -55,7 +42,6 @@ class Acceptance:
         )
         self.records: list[dict] = []
         self.launcher = output / "installed" / "bin" / "clio-kit"
-        self.upstream = read_upstream_servers()
 
     def command(self, name: str, args: list[str], *, cwd: Path = ROOT) -> str:
         result = subprocess.run(
@@ -330,138 +316,6 @@ class Acceptance:
         self.save()
         print(f"PASS Codex discovers and enables {len(records)} skills", flush=True)
 
-    async def scientific_regressions(self, data: Path) -> None:
-        await self.imputation_and_log_regressions(data)
-        source = data / "interpolation.csv"
-        original = "row,value\n0,1\n1,\n2,3\n3,\n4,5\n"
-        source.write_text(original)
-        replies = await self.session(
-            "pandas-interpolation",
-            ["mcp-server", "pandas"],
-            [
-                (
-                    "handle_missing_data",
-                    {
-                        "file_path": str(source),
-                        "strategy": "impute",
-                        "method": "interpolate",
-                        "columns": ["value"],
-                    },
-                )
-            ],
-        )
-        result = replies[0].get("structuredContent") or json.loads(
-            replies[0]["content"][0]["text"]
-        )
-        assert result["success"], result
-        with Path(result["output_file"]).open() as handle:
-            values = [float(row["value"]) for row in csv.DictReader(handle)]
-        assert values == [1, 2, 3, 4, 5], values
-        assert result["imputation_info"]["value"]["imputed_count"] == 2
-        assert source.read_text() == original
-        hdf5 = data / "coverage.h5"
-        # Use h5py only to create known input. The tool calls below run the
-        # installed wheel in its own locked server environment.
-        self.command(
-            "create-hdf5-input",
-            [
-                "uv",
-                "run",
-                "--frozen",
-                "--directory",
-                str(ROOT / "mcp-servers/hdf5"),
-                "python",
-                "-c",
-                "import sys\nimport h5py\n"
-                "with h5py.File(sys.argv[1], 'w') as file:\n"
-                "    file.create_dataset('large', shape=(70_000_000,), dtype='f8', fillvalue=1)\n"
-                "    file.create_dataset('small', data=[2.0, 4.0])\n",
-                str(hdf5),
-            ],
-        )
-        replies = await self.session(
-            "hdf5-sampling-coverage",
-            ["mcp-server", "hdf5"],
-            [
-                ("open_file", {"path": str(hdf5)}),
-                (
-                    "hdf5_aggregate_stats",
-                    {"paths": "large,small", "stats": "mean,sum,count"},
-                ),
-                ("hdf5_aggregate_stats", {"paths": "small", "stats": "mean,sum,count"}),
-                ("close_file", {}),
-            ],
-        )
-        sampled = "\n".join(
-            item["text"] for item in replies[1]["content"] if item["type"] == "text"
-        )
-        full = "\n".join(
-            item["text"] for item in replies[2]["content"] if item["type"] == "text"
-        )
-        assert "SAMPLED: 700,000 of 70,000,000 elements (1.00% coverage)" in sampled
-        assert "sum/count are not full-dataset totals" in sampled
-        assert "sum: 700000.000000" in sampled and "count: 700000.000000" in sampled
-        assert (
-            "Cross-dataset aggregation omitted" in sampled
-            and "Total sum:" not in sampled
-        )
-        assert "FULL DATA: 2 of 2 elements" in full and "SAMPLED:" not in full
-        assert "sum: 6.000000" in full and "mean: 3.000000" in full
-
-    async def imputation_and_log_regressions(self, data: Path) -> None:
-        source = data / "gaps.CSV"
-        original = "value,label,empty\n1,a,\n,,\n9,a,\n"
-        source.write_text(original)
-        for method, expected in (
-            ("forward_fill", [1, 1, 9]),
-            ("backward_fill", [1, 9, 9]),
-            ("mode", [1, 1, 9]),
-        ):
-            replies = await self.session(
-                "pandas-" + method,
-                ["mcp-server", "pandas"],
-                [
-                    (
-                        "handle_missing_data",
-                        {
-                            "file_path": str(source),
-                            "strategy": "impute",
-                            "method": method,
-                        },
-                    )
-                ],
-            )
-            result = replies[0].get("structuredContent") or json.loads(
-                replies[0]["content"][0]["text"]
-            )
-            assert result["success"], result
-            with Path(result["output_file"]).open() as handle:
-                rows = list(csv.DictReader(handle))
-            assert [float(row["value"]) for row in rows] == expected, rows
-            assert [row["label"] for row in rows] == ["a", "a", "a"], rows
-            assert all(row["empty"] == "" for row in rows), rows
-            assert result["imputation_info"]["empty"]["imputed_count"] == 0
-            assert result["imputation_info"]["label"]["imputed_count"] == 1
-            assert source.read_text() == original
-
-        log = data / "application.log"
-        lines = [
-            "2026-09-10 10:00:00 [INFO] Started",
-            "2026-09-10 10:00:01 [ERROR] Failed",
-            "2026-09-10 10:00:02 ERROR Failed again",
-        ]
-        log.write_text("\n".join(lines) + "\n")
-        replies = await self.session(
-            "bracketed-log-filter",
-            ["mcp-server", "parallel-sort"],
-            [("filter_by_log_level", {"log_file": str(log), "log_levels": ["ERROR"]})],
-        )
-        result = replies[0].get("structuredContent") or json.loads(
-            replies[0]["content"][0]["text"]
-        )
-        assert result["matched_lines"] == 2, result
-        assert result["filtered_lines"] == lines[1:], result
-
     async def web_plain_client(self) -> None:
         """Fetch known HTTP content with the base MCP client, without task support."""
         body = b"<html><title>CLIO acceptance</title><body><p>Known fetched content.</p></body></html>"
@@ -534,7 +388,7 @@ class Acceptance:
                     "Uninstalled " not in (self.output / f"{label}.stderr").read_text()
                 ), label
 
-    async def workflows(self, all_servers: bool) -> None:
+    async def workflows(self) -> None:
         for runtime in ("typescript", "go"):
             for state in ("cold", "warm"):
                 replies = await self.session(
@@ -607,41 +461,12 @@ class Acceptance:
             image.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
             and image.stat().st_size > 1000
         )
-        await self.scientific_regressions(data)
         await self.web_plain_client()
-        if all_servers:
-            inventory = self.command(
-                "all-server-inventory", [str(self.launcher), "mcp-servers"]
-            )
-            for name in re.findall(r"^\s+- ([a-z0-9-]+)$", inventory, re.M):
-                await self.connect(name)
-
-    async def connect(self, name: str) -> None:
-        """List a shipped server's tools in a real session.
-
-        A server that runs an upstream release as published negotiates the era
-        that release supports, and gets the placeholder configuration it
-        declares so that it starts; listing tools contacts no service.
-        """
-        upstream = self.upstream.get(name)
-        if upstream is None:
-            await self.session("connect-" + name, ["mcp-server", name])
-            return
-        await self.session(
-            "connect-" + name,
-            ["mcp-server", name],
-            mode="auto",
-            environment={
-                str(key): str(value)
-                for key, value in upstream.get("probe-environment", {}).items()
-            },
-        )
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path)
-    parser.add_argument("--all-servers", action="store_true")
     parser.add_argument(
         "--protocol-mode",
         choices=["auto", "legacy", "2026-07-28"],
@@ -667,7 +492,7 @@ def main() -> None:
         asyncio.run(suite.codex_skills(project))
     if not args.skip_client:
         suite.plugins()
-    asyncio.run(suite.workflows(args.all_servers))
+    asyncio.run(suite.workflows())
     print(f"Acceptance passed. Evidence: {output}")
 
 

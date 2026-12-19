@@ -1,0 +1,14 @@
+# Without the site's native ChronoLog client, starting a session fails with the server's own
+# explanation, and retrieval without CHRONO_CONF refuses before running any reader binary.
+
+[[call]]
+tool = "start_chronolog"
+arguments = { chronicle_name = "smoke", story_name = "conversation" }
+error = true
+expect = ["ChronoLog native client is unavailable", "py_chronolog_client"]
+
+[[call]]
+tool = "retrieve_interaction"
+arguments = { chronicle_name = "smoke", story_name = "conversation" }
+error = true
+expect = ["CHRONO_CONF"]

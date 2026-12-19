@@ -1,0 +1,12 @@
+# ubuntu-latest has no pvpython, and without a version the server would fetch Kitware's
+# ~700 MB build. Naming a version nothing is pinned for makes open_view probe this
+# machine, find no pvpython, and fail at once with the server's own fetch refusal.
+[env]
+PARAVIEW_VERSION = "0.0.1"
+CLIO_KIT_CACHE_DIR = "{work}/cache"
+
+[[call]]
+tool = "open_view"
+arguments = { path = "{work}/wave.vti" }
+error = true
+expect = ["clio-kit has no ParaView 0.0.1 build to fetch", "[client_unavailable]"]

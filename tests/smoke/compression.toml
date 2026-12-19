@@ -1,0 +1,17 @@
+# Gzip round trip on real files: compress a 1,300-byte file, refuse to overwrite its source on decompress, and restore a committed 1,100-byte archive.
+
+[[call]]
+tool = "compress_file_tool"
+arguments = { file_path = "{work}/sample.txt" }
+expect = ["sample.txt.gz", "Compressed sample.txt: 1,300"]
+
+[[call]]
+tool = "decompress_file_tool"
+arguments = { file_path = "{work}/sample.txt.gz" }
+error = true
+expect = ["refusing to overwrite"]
+
+[[call]]
+tool = "decompress_file_tool"
+arguments = { file_path = "{work}/archive.txt.gz" }
+expect = ["Decompressed archive.txt.gz: 53", "1,100 bytes"]

@@ -13,6 +13,7 @@ Usage:
     python scripts/generate_server_json.py [mcp-servers]
 """
 
+import argparse
 import asyncio
 import json
 import re
@@ -801,8 +802,25 @@ def build_claude_desktop_config(server_names: list[str]) -> dict[str, Any]:
 # --- Main Generation ---
 
 
-def generate_all(mcps_dir: str) -> None:
-    """Generate all publishing manifests."""
+def committed_metadata(server_dir: Path) -> dict[str, Any] | None:
+    """Return the tool metadata already recorded in a server's server.json."""
+    path = server_dir / "server.json"
+    if not path.exists():
+        return None
+    recorded = json.loads(path.read_text(encoding="utf-8"))
+    return {
+        key: recorded.get(key, [])
+        for key in ("tools", "resources", "resource_templates", "prompts")
+    }
+
+
+def generate_all(mcps_dir: str, *, marketplace_only: bool = False) -> None:
+    """Generate all publishing manifests.
+
+    ``marketplace_only`` starts no server: it reuses the tool metadata committed
+    in each server.json and leaves the live-extracted user contracts alone, so a
+    static check can regenerate everything else and compare it with the tree.
+    """
     mcps_path = Path(mcps_dir)
     if not mcps_path.exists():
         print(f"Error: {mcps_dir} does not exist")
@@ -857,9 +875,8 @@ def generate_all(mcps_dir: str) -> None:
 
         # Publication requires successful live protocol extraction in any runtime.
         selected = server_name in registry_publish_servers
-        metadata = (
-            extract_metadata(server_dir) if runtime == "python" or selected else None
-        )
+        extract = committed_metadata if marketplace_only else extract_metadata
+        metadata = extract(server_dir) if runtime == "python" or selected else None
         if selected and metadata is None:
             raise ValueError(
                 f"Cannot publish {server_name}: live MCP metadata extraction failed"
@@ -985,7 +1002,7 @@ def generate_all(mcps_dir: str) -> None:
     # The registry manifest intentionally carries only abbreviated tool metadata.
     # Bind the full locked JARVIS, SLURM, and Spack user schemas from actual stdio
     # tools/list responses in separately shipped canonical artifacts.
-    contracts = generate_user_contract_artifacts(repo_root)
+    contracts = [] if marketplace_only else generate_user_contract_artifacts(repo_root)
     for contract in contracts:
         print(
             "Wrote MCP user contract "
@@ -999,8 +1016,15 @@ def generate_all(mcps_dir: str) -> None:
 
 
 def main() -> None:
-    mcps_dir = sys.argv[1] if len(sys.argv) > 1 else "mcp-servers"
-    generate_all(mcps_dir)
+    parser = argparse.ArgumentParser(description="Generate publishing manifests.")
+    parser.add_argument("mcps_dir", nargs="?", default="mcp-servers")
+    parser.add_argument(
+        "--marketplace-only",
+        action="store_true",
+        help="Start no server: reuse committed tool metadata and user contracts",
+    )
+    args = parser.parse_args()
+    generate_all(args.mcps_dir, marketplace_only=args.marketplace_only)
 
 
 if __name__ == "__main__":

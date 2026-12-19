@@ -1,0 +1,6 @@
+# Filtering the live public NDP CKAN catalogue for "earthscope" returns the real organization name.
+
+[[call]]
+tool = "list_organizations"
+arguments = { name_filter = "earthscope" }
+expect = ["earthscope_consortium"]
