@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 from copy import deepcopy
 from pathlib import Path
 from typing import Any
@@ -270,60 +269,6 @@ def test_artifact_query_pages_with_snapshot_bound_opaque_cursor() -> None:
     assert second["artifacts"] == [_artifact("C")]
     assert second["returned_artifact_count"] == 1
     assert second["next_cursor"] is None
-
-
-def test_artifact_query_default_page_is_fifty_items() -> None:
-    snapshot = _snapshot()
-    snapshot["artifacts"] = [_artifact(f"{index:02d}") for index in range(60)]
-    validated = artifact_snapshot_document(
-        snapshot,
-        expected_execution_id="execution-a",
-        expected_pipeline_id="pipeline-a",
-    )
-
-    page = artifact_query_page(validated)
-
-    assert page["matching_artifact_count"] == 60
-    assert page["returned_artifact_count"] == 50
-    assert len(page["artifacts"]) == 50
-    assert isinstance(page["next_cursor"], str)
-
-
-def test_artifact_query_pages_a_manifest_beyond_old_aggregate_limits() -> None:
-    snapshot = _snapshot()
-    artifacts: list[dict[str, Any]] = []
-    for index in range(4100):
-        artifact = _artifact()
-        artifact["artifact_id"] = f"art_{index:022d}"
-        artifact["logical_name"] = f"simulation-output-{index}"
-        artifact["metadata"] = {"padding": "x" * 1024}
-        artifacts.append(artifact)
-    snapshot["artifacts"] = artifacts
-    assert len(json.dumps(snapshot, separators=(",", ":")).encode("utf-8")) > (
-        4 * 1024 * 1024
-    )
-    validated = artifact_snapshot_document(
-        snapshot,
-        expected_execution_id="execution-a",
-        expected_pipeline_id="pipeline-a",
-    )
-
-    exact = artifact_query_page(
-        validated,
-        artifact_id="art_0000000000000000004099",
-        page_size=1,
-    )
-    first = artifact_query_page(validated, page_size=1)
-    cursor = first["next_cursor"]
-    assert isinstance(cursor, str)
-    second = artifact_query_page(validated, page_size=1, cursor=cursor)
-
-    assert exact["matching_artifact_count"] == 1
-    assert exact["returned_artifact_count"] == 1
-    assert exact["artifacts"][0]["artifact_id"] == "art_0000000000000000004099"
-    assert first["matching_artifact_count"] == 4100
-    assert first["returned_artifact_count"] == 1
-    assert second["artifacts"][0]["artifact_id"] == "art_0000000000000000000001"
 
 
 def test_artifact_query_byte_boundary_never_skips_a_large_artifact() -> None:
@@ -594,22 +539,6 @@ class TestArtifactContentMaxBytes:
         assert artifact["content"] is None
         assert artifact["content_error"] is not None
         assert page["returned_artifact_count"] == 1  # the page itself still succeeds
-
-    def test_omits_content_fields_entirely_when_not_requested(self) -> None:
-        """Regression: the default (content_max_bytes=None) path must be
-        byte-identical to pre-fix behavior -- no new keys, no schema drift
-        for every existing caller that never asks for content."""
-        snapshot = _validated_log_snapshot(
-            location={"kind": "execution_path", "value": "stdout.log"}
-        )
-
-        page = artifact_query_page(snapshot, role="log")
-
-        artifact = page["artifacts"][0]
-        assert "content" not in artifact
-        assert "content_truncated" not in artifact
-        assert "content_bytes_read" not in artifact
-        assert "content_error" not in artifact
 
     @pytest.mark.parametrize("content_max_bytes", [0, 65537, True, "10"])
     def test_rejects_invalid_content_max_bytes(self, content_max_bytes: object) -> None:

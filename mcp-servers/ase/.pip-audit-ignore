@@ -1,0 +1,17 @@
+# orjson 3.13.0 overflows its output buffer in dumps() for attacker-controlled
+# lists of strings and numbers (PYSEC-2026-4403..4406). No fixed release exists.
+# orjson is only a transitive dependency of pymatgen-core and the optional MACE
+# and UMA calculators; the ase server never imports orjson or pymatgen.
+# Remove these entries once orjson ships a fix.
+PYSEC-2026-4403 orjson: no fixed release; never called by the server
+PYSEC-2026-4404 orjson: no fixed release; never called by the server
+PYSEC-2026-4405 orjson: no fixed release; never called by the server
+PYSEC-2026-4406 orjson: no fixed release; never called by the server
+
+# Pillow <= 13.0.0 raises SIGFPE when ImageMath divides or takes the modulo of
+# INT32_MIN by -1 on a mode-I image (CVE-2026-137940). No fixed release exists.
+# This server never calls ImageMath, and neither does any package that brings
+# Pillow in here: they read, write and draw images only. Remove these entries
+# once Pillow ships a fix.
+GHSA-rr9w-vmjp-9cg9 pillow: no fixed release; ImageMath is never called
+CVE-2026-137940 same advisory, CVE identifier

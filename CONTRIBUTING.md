@@ -288,14 +288,11 @@ and is included in the component artifact. (`node_modules` is already ignored, s
 never ships — which is what you want, since `npm ci` recreates it from the
 lock.)
 
-**Your server needs its own CI lane, and CI will not let you skip it.** The
-shared matrix runs Python tools — ruff, mypy, pytest — and discovers what to
-run them on by looking for `pyproject.toml`. A node or go server is not in it,
-so `tests/test_ci_covers_every_server.py` fails on any server no job verifies,
-naming it. Add a workflow that lints, type-checks and tests your server with
-its own toolchain, then record it in that test's `DEDICATED_WORKFLOWS`. Without
-this a hosted server would ship entirely unverified, which is why it is a gate
-rather than a guideline.
+**Your server needs a smoke case.** CI installs every published server from
+the built wheel, starts it through `clio-kit mcp-server`, lists its tools and
+makes the calls in `tests/smoke/<name>.toml`; a server without that file fails
+CI. The shared server job runs mypy and pytest only for servers with a
+`pyproject.toml`, so a Node or Go server is verified by its smoke case.
 
 The manifest generator reads your descriptor for the name, version, entry point
 and description that a Python server states in `pyproject.toml`, so a hosted
@@ -314,7 +311,7 @@ root suite (`uv run --frozen pytest tests -q`) checks each one:
 | The inventory edits of step 7: `[servers]`, one primary `[bundles.*]`, `[icons]`, `[mcp-registry-release].publish` | `tests/test_generate_server_json_contract.py` |
 | `SERVER_TAGS` entry in `scripts/generate_server_json.py` | same file (marketplace keywords) |
 | `README.md` rows: bundle table, server table, `mcp-name` comment, server count | same file |
-| A workflow under `.github/workflows/` that lints, type-checks and tests the server, and its entry in `DEDICATED_WORKFLOWS` | `tests/test_ci_covers_every_server.py` |
+| `tests/smoke/<name>.toml` with at least one real tool call | `scripts/verify_server_smoke.py` in CI |
 | Generated files from step 8, including `mcp-servers/<name>/server.json` | `tests/test_generate_server_json_contract.py`, `tests/test_website_catalogue.py` |
 
 Generation starts a hosted server over stdio to read its tools, so install the
@@ -329,7 +326,7 @@ can instead declare `registryType`, `identifier`, `version`, and transport in a
 coordinates must refer to artifacts you separately publish; generation does
 not upload a package. Failed live extraction prevents publication.
 
-The marketplace acceptance workflow exercises real SDK-based Node/TypeScript
+The client acceptance job exercises real SDK-based Node/TypeScript
 and Go projects under `tests/fixtures/mcp-servers/`, using a freshly installed
 wheel. These fixtures are not marketplace entries or wheel runtime components.
 For your own project, use `clio-kit server run /path/to/project` and
@@ -378,12 +375,10 @@ uv run pytest tests/test_server.py -v
 # Run specific test
 uv run pytest tests/test_server.py::test_function_name -v
 
-# Run with coverage
-uv run --with pytest-cov pytest --cov=src/ --cov-report=html --cov-report=term
 ```
 
-Every server's own environment has `pytest` and `ruff`. `mypy`, `pip-audit` and
-`pytest-cov` are missing from several servers' dev groups, and CI installs them
+Every server's own environment has `pytest`. `mypy` and `pip-audit` are
+missing from several servers' dev groups, and CI installs them
 on top of the locked environment. `uv run --with <tool>` does the same locally
 without changing the server's lock, so the commands below work in every server.
 
@@ -403,20 +398,14 @@ We enforce strict code quality standards through automated CI checks. **All chec
 
 ### Ruff (Linting + Formatting)
 
+CI runs the ruff version pinned in the root `uv.lock` over the whole
+repository; each server keeps its own `[tool.ruff]` settings. From the root:
+
 ```bash
-cd mcp-servers/hdf5
-
-# Check linting
-uv run ruff check .
-
-# Auto-fix linting issues
-uv run ruff check --fix .
-
-# Check formatting
-uv run ruff format . --check
-
-# Auto-format code
-uv run ruff format .
+uv run --frozen ruff check mcp-servers/hdf5
+uv run --frozen ruff check --fix mcp-servers/hdf5
+uv run --frozen ruff format --check mcp-servers/hdf5
+uv run --frozen ruff format mcp-servers/hdf5
 ```
 
 ### MyPy (Type Checking)
@@ -440,14 +429,18 @@ uv run --with pip-audit pip-audit
 ### Run All Quality Checks (Mimic CI)
 
 ```bash
+uv run --frozen ruff check mcp-servers/hdf5
+uv run --frozen ruff format --check mcp-servers/hdf5
 cd mcp-servers/hdf5
-
-uv run ruff check .
-uv run ruff format . --check
 uv run --with mypy mypy src/ --ignore-missing-imports
-uv run --with pytest-cov pytest -v --cov=src/
+uv run pytest -q -m "not windows"
 uv run --with pip-audit pip-audit
 ```
+
+CI then installs the built wheel and runs the server's smoke case:
+`uv build` followed by
+`uv run --frozen python scripts/verify_server_smoke.py --dist dist --output /tmp/smoke --servers hdf5`
+from the root.
 
 ## Submitting Pull Requests
 
@@ -466,8 +459,8 @@ uv run --with pip-audit pip-audit
 
 3. **Run quality checks**:
    ```bash
-   uv run ruff check .
-   uv run ruff format .
+   uv run --frozen ruff check .
+   uv run --frozen ruff format .
    uv run --with mypy mypy src/ --ignore-missing-imports
    ```
 
@@ -569,10 +562,9 @@ asyncio_mode = "auto"
 ```
 
 The console script must end in `-mcp`. The `description` is what the
-marketplace shows. Keep `requires-python = ">=3.10"`: the CI matrix runs every
-server on each Python version it lists, and
-`tests/test_ci_covers_every_server.py` fails when a server's range and the
-matrix disagree.
+marketplace shows. Keep `requires-python` as wide as the dependencies allow,
+and pin `.python-version` inside it: CI and the launcher run each server on
+that pinned interpreter.
 
 ### 3. Implement Server (`src/my_server_mcp/server.py`)
 
@@ -723,11 +715,12 @@ report it.
 uv run clio-kit mcp-servers            # my-server is listed
 uv run clio-kit mcp-server my-server   # starts on stdio; Ctrl+C to stop
 uv run --frozen pytest tests -q        # root suite
-uv run --frozen python scripts/check_file_size.py
 ```
 
-CI needs no change for a Python server: the shared matrix discovers it through
-`pyproject.toml`. Exercise at least one tool through a real MCP client before
+CI discovers the server through `clio-server.toml`; add
+`tests/smoke/my-server.toml` with at least one real tool call (see the existing
+cases), and keep unit tests to ones that put real data in and check computed
+output. Exercise at least one tool through a real MCP client before
 opening the pull request; a passing unit test does not show that the launcher
 can start the server.
 

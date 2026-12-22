@@ -3,7 +3,7 @@
   "name": "io.github.iowarp/paraview-mcp",
   "title": "CLIO Paraview",
   "description": "See and measure 3D scientific data in ParaView, on this machine or over SSH, in a live view.",
-  "version": "3.3.12",
+  "version": "3.3.21",
   "repository": {
     "url": "https://github.com/iowarp/clio-kit",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "pypi",
       "identifier": "clio-kit",
-      "version": "2.14.0",
+      "version": "2.15.0",
       "transport": {
         "type": "stdio"
       },
@@ -87,7 +87,7 @@
     },
     {
       "name": "view_status",
-      "description": "For the live view: whether the ParaView behind it still runs, and if it went,\nwhy. A view whose page cannot reach ParaView asks this, so it shows the reason\ninstead of drawing nothing. A node half that went while its pvserver runs is\nstarted again with its scenes; this says each try."
+      "description": "For the live view: whether the ParaView behind it still runs, and if it went,\nwhy. A view whose page cannot reach ParaView asks this, so it shows the reason\ninstead of drawing nothing. A node half that went while its pvserver runs is\nstarted again with its scenes; this says each try. Its text is for the agent;\nits reason (a kind and its facts) is what the view words for the person.\n\nThe last picture a view handed over is kept here for its scene and given back\nwhile ParaView rejoins or once it went, so the view, loaded again then, still\nshows what the scene last showed."
     },
     {
       "name": "stop_view_relaunch",

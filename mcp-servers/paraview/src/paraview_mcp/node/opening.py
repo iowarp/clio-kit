@@ -17,12 +17,13 @@ from pathlib import Path
 from typing import Any, TypeVar
 
 from . import colors, manifest, messages
-from .camera import sane_camera
+from .camera import sane_bounds, sane_camera
 from .changes import describe
 from .chart import is_table
 from .data import DataError
 from .datafs import LocalDisk
 from .errors import CommandError
+from .filters import _center
 from .sources import preset_name
 
 T = TypeVar("T")
@@ -57,7 +58,6 @@ class SceneOpening:
     # Provided by the engine and its other parts.
     activate: Callable[[], None]
     commit: Callable[[str], None]
-    arm_replay: Callable[[], None]
     summary: Callable[..., dict[str, Any]]
     _guard: Callable[..., Any]
     _rollback: Callable[[dict[str, Any] | None], None]
@@ -123,7 +123,6 @@ class SceneOpening:
             self.scene or {}
         ).get("scene"):
             self.changes.clear()
-            self.arm_replay()
         change = describe(name, args, result, self.scene)
         if change is not None:
             self.changes.record(by, *change)
@@ -291,11 +290,17 @@ class SceneOpening:
         made = None
         if kind == "Slice":
             normal = display.get("slice_normal")
+            bounds = list(self.proxies["o1"].GetDataInformation().GetBounds())
+            slice_props: dict[str, Any] = {}
+            if sane_bounds(bounds):
+                slice_props["SliceType.Origin"] = _center(bounds)
+            if normal:
+                slice_props["SliceType.Normal"] = normal
             made = attempt(
                 lambda: self.cmd_create_filter(
                     "Slice",
                     "o1",
-                    {"SliceType.Normal": normal} if normal else None,
+                    slice_props or None,
                     label="slice",
                 )
             )

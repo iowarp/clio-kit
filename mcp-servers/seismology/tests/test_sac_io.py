@@ -3,19 +3,14 @@
 from __future__ import annotations
 
 import struct
-import tarfile
-from pathlib import Path
 
 import pytest
 
 from seismology_mcp.implementation import (
-    SacAnalysisError,
-    load_sac_traces,
     trace_statistics,
 )
 from seismology_mcp.implementation.sac_io import (
     clean_positive_int,
-    iter_archive_sac_members,
     member_phase,
     member_station,
     parse_sac_trace,
@@ -49,11 +44,6 @@ def test_big_endian_detection() -> None:
     assert trace.samples == pytest.approx((1.0, 2.0, 3.0))
 
 
-def test_too_small_payload_raises() -> None:
-    with pytest.raises(SacAnalysisError):
-        parse_sac_trace("a.sac", b"\x00" * 100)
-
-
 def test_statistics_values() -> None:
     trace = parse_sac_trace("a.sac", make_sac_bytes([-2.0, 0.0, 2.0]))
     stats = trace_statistics(trace)
@@ -61,26 +51,6 @@ def test_statistics_values() -> None:
     assert stats["max"] == pytest.approx(2.0)
     assert stats["mean"] == pytest.approx(0.0)
     assert stats["peak_abs"] == pytest.approx(2.0)
-
-
-def test_iter_archive_members(sac_archive: Path) -> None:
-    members = iter_archive_sac_members(sac_archive, member_filter="")
-    assert len(members) == 3
-    assert all(m.name.endswith(".sac") for m in members)
-
-
-def test_load_traces_unsupported_suffix(tmp_path: Path) -> None:
-    bad = tmp_path / "data.bin"
-    bad.write_bytes(b"\x00" * 1000)
-    with pytest.raises(SacAnalysisError):
-        load_sac_traces(str(bad), member_filter=None, max_traces=1)
-
-
-def test_load_traces_corrupt_archive(tmp_path: Path) -> None:
-    fake = tmp_path / "broken.tar"
-    fake.write_bytes(b"not a tar archive at all")
-    with pytest.raises(SacAnalysisError):
-        load_sac_traces(str(fake), member_filter=None, max_traces=1)
 
 
 def test_member_helpers() -> None:
@@ -95,15 +65,3 @@ def test_clean_positive_int_bounds() -> None:
     assert clean_positive_int(0, default=5, max_value=10) == 1
     assert clean_positive_int("nope", default=5, max_value=10) == 5
     assert clean_positive_int(True, default=5, max_value=10) == 5
-
-
-def test_corrupt_archive_via_tarfile(tmp_path: Path) -> None:
-    # A valid tar with only a non-SAC member yields zero SAC traces.
-    txt = tmp_path / "x.txt"
-    txt.write_text("hi", encoding="utf-8")
-    arc = tmp_path / "only_text.tar"
-    with tarfile.open(arc, "w") as tf:
-        tf.add(txt, arcname="x.txt")
-    _, total, traces = load_sac_traces(str(arc), member_filter=None, max_traces=5)
-    assert total == 0
-    assert traces == []

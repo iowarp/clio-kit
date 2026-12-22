@@ -1,0 +1,7 @@
+# Pillow <= 13.0.0 raises SIGFPE when ImageMath divides or takes the modulo of
+# INT32_MIN by -1 on a mode-I image (CVE-2026-137940). No fixed release exists.
+# This server never calls ImageMath, and neither does any package that brings
+# Pillow in here: they read, write and draw images only. Remove these entries
+# once Pillow ships a fix.
+GHSA-rr9w-vmjp-9cg9 pillow: no fixed release; ImageMath is never called
+CVE-2026-137940 same advisory, CVE identifier

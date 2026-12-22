@@ -179,6 +179,7 @@ def gone_error(
             "Nothing more can be drawn or read through it, and its live view "
             "shows that it stopped." + again + " The pvserver must be running "
             "again for that.",
+            reason={"kind": "pvserver_closed"},
         )
     return ParaViewError(
         "node_lost",
@@ -186,4 +187,5 @@ def gone_error(
         "nothing more."
         + (f" Its log ends with:\n{_whole_lines(tail)}\n" if tail else "")
         + again,
+        reason={"kind": "node_stopped"},
     )

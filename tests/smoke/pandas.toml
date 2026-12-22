@@ -1,0 +1,25 @@
+# Aggregates a committed 7-row orders CSV by region and month (exact sums 200, 45, 250 and 405 after dropping one duplicate), writes per-region totals 290 and 655, and refuses a filter injection and a hidden path.
+[env]
+PANDAS_MCP_ALLOWED_ROOTS = "{work}"
+
+[[call]]
+tool = "aggregate"
+arguments = { file_path = "{work}/orders.csv", group_by = ["region", "date:month"], operations = { revenue = "sum", units = "sum" }, drop_duplicates = true }
+expect = ["\"duplicates_dropped\":1", "\"number_of_groups\":4", "\"revenue_sum\":200", "\"revenue_sum\":45", "\"revenue_sum\":250", "\"revenue_sum\":405", "\"units_sum\":6"]
+
+[[call]]
+tool = "groupby_operations"
+arguments = { file_path = "{work}/orders.csv", group_by = ["region"], operations = { revenue = "sum" }, output_file = "{work}/region_totals.csv" }
+expect = ["Grouped data into 2 groups", "region_totals.csv", "\"revenue\":290", "\"revenue\":655"]
+
+[[call]]
+tool = "aggregate"
+arguments = { file_path = "{work}/orders.csv", group_by = ["region"], operations = { revenue = "sum" }, filter_condition = "@pd.__version__ != ''" }
+error = true
+expect = ["Filter condition error"]
+
+[[call]]
+tool = "aggregate"
+arguments = { file_path = "{work}/.private/orders.csv", group_by = ["region"], operations = { revenue = "sum" } }
+error = true
+expect = ["hidden files and folders"]

@@ -1,0 +1,489 @@
+name: CI
+
+# Narrow and deep: exact static checks, the tests that put real data through a
+# server, and every published server installed from the built wheel, started
+# and called over MCP. On a pull request only the servers it touches are called
+# (all of them when the launcher or this harness changes); pushes to develop
+# and main call every server.
+
+on:
+  pull_request:
+  push:
+    branches: [main, develop, relay_ready]
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'workflow_call' && 'call' || 'run' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  UV_VERSION: "0.13.15"
+
+jobs:
+  changes:
+    name: Select changed servers
+    runs-on: ubuntu-latest
+    outputs:
+      python_servers: ${{ steps.select.outputs.python_servers }}
+      smoke: ${{ steps.select.outputs.smoke }}
+      launcher: ${{ steps.select.outputs.launcher }}
+      search: ${{ steps.select.outputs.search }}
+      jarvis: ${{ steps.select.outputs.jarvis }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Select
+        id: select
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          REF: ${{ github.ref }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          all_servers=$(find mcp-servers -mindepth 2 -maxdepth 2 -name clio-server.toml \
+            | cut -d/ -f2 | sort)
+          everything=false
+          if [ "$EVENT" = pull_request ]; then
+            changed=$(git diff --name-only "origin/$BASE_REF...HEAD")
+          elif [ "$EVENT" = push ] && [ "$REF" != refs/heads/main ] && [ "$REF" != refs/heads/develop ] \
+              && [ -n "$BEFORE" ] && git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            changed=$(git diff --name-only "$BEFORE" HEAD)
+          else
+            # develop and main pushes, dispatches, releases and unreachable bases.
+            everything=true
+            changed=""
+          fi
+          printf 'Changed files:\n%s\n' "$changed"
+
+          # Workflow or shared environment changes rerun every server's checks.
+          if echo "$changed" | grep -qE '^(\.github/|uv\.lock$|pyproject\.toml$)'; then
+            everything=true
+          fi
+          # The launcher starts every server, so a launcher change calls them all.
+          launcher_paths='^(\.github/|src/|scripts/|tests/|pyproject\.toml$|uv\.lock$|build-constraints\.txt$|mcp-server-versions\.toml$|plugins/|skills/|agents/|hooks/|community/|prompts/|\.claude-plugin/|claude_desktop_config\.json$)'
+          launcher=$everything
+          if echo "$changed" | grep -qE "$launcher_paths"; then
+            launcher=true
+          fi
+
+          python=""
+          smoke=""
+          for server in $all_servers; do
+            if [ "$everything" = true ] || echo "$changed" | grep -q "^mcp-servers/$server/"; then
+              selected=true
+            else
+              selected=false
+            fi
+            if [ "$selected" = true ] && [ -f "mcp-servers/$server/pyproject.toml" ]; then
+              python="$python $server"
+            fi
+            if [ "$selected" = true ] || [ "$launcher" = true ]; then
+              smoke="$smoke,$server"
+            fi
+          done
+          python_json=$(printf '%s\n' $python | jq -R -s -c 'split("\n") | map(select(length > 0))')
+          echo "python_servers=$python_json" >> "$GITHUB_OUTPUT"
+          echo "smoke=${smoke#,}" >> "$GITHUB_OUTPUT"
+          echo "launcher=$launcher" >> "$GITHUB_OUTPUT"
+          if [ "$everything" = true ] || echo "$changed" | grep -q '^clio-agentic-search/'; then
+            echo "search=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "search=false" >> "$GITHUB_OUTPUT"
+          fi
+          if [ "$everything" = true ] || echo "$changed" | grep -q '^mcp-servers/jarvis/'; then
+            echo "jarvis=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "jarvis=false" >> "$GITHUB_OUTPUT"
+          fi
+          cat "$GITHUB_OUTPUT"
+
+  static:
+    name: Static checks and launcher tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: uv.lock
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+      # The launcher tests build and launch the TypeScript and Go fixtures.
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: "1.25.0"
+          cache-dependency-path: tests/fixtures/mcp-servers/go/go.sum
+      - name: Locks are current
+        shell: bash
+        run: |
+          git config --global url.https://github.com/.insteadOf git@github.com:
+          uv lock --check
+          uv lock --check --directory clio-agentic-search
+          # Each server resolves for its own requires-python, not the launcher's.
+          for lock in mcp-servers/*/uv.lock; do
+            env -u UV_PYTHON uv lock --check --directory "$(dirname "$lock")"
+          done
+      - name: Install the launcher
+        run: uv sync --frozen --all-extras --dev
+      - name: Ruff (one pinned version, whole repository)
+        run: |
+          uv run --frozen ruff check --output-format=github .
+          uv run --frozen ruff format --check .
+      - name: Type check the launcher and release scripts
+        run: |
+          uv run --frozen mypy src scripts/generate_server_json.py \
+            scripts/generate_mcp_user_contracts.py scripts/extract_mcp_metadata.py \
+            scripts/verify_pypi_release.py scripts/release_authorization.py \
+            scripts/verify_mcp_registry_release.py scripts/verify_server_smoke.py
+      - name: Node server syntax
+        run: node --check mcp-servers/pdf/bundle/server.js
+      - name: Launcher tests
+        run: |
+          uv run --frozen pytest -q tests --junitxml="$RUNNER_TEMP/root-junit.xml"
+          uv run --frozen python scripts/assert_no_skipped_tests.py "$RUNNER_TEMP/root-junit.xml"
+      - name: Marketplace and plugin manifests are generated and valid
+        shell: bash
+        run: |
+          uv run --frozen python scripts/generate_server_json.py mcp-servers --marketplace-only
+          git diff --exit-code -- .claude-plugin claude_desktop_config.json mcp-servers plugins
+          npm install --global @anthropic-ai/claude-code@2.1.346
+          claude plugin validate .claude-plugin/marketplace.json --strict
+          status=0
+          while IFS= read -r manifest; do
+            claude plugin validate "$(dirname "$(dirname "$manifest")")" --strict || status=1
+          done < <(git ls-files '*/.claude-plugin/plugin.json')
+          exit "$status"
+      - name: Dependency audit
+        run: |
+          uv run --frozen --with 'pip-audit==2.10.1' pip-audit
+          uv run --directory clio-agentic-search --with 'pip-audit==2.10.1' pip-audit
+
+  server:
+    name: Server - ${{ matrix.server }}
+    needs: changes
+    if: needs.changes.outputs.python_servers != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        server: ${{ fromJson(needs.changes.outputs.python_servers) }}
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      # Each server runs on its own .python-version, inside its requires-python.
+      - uses: ./.github/actions/setup-mcp
+        with:
+          mcp: ${{ matrix.server }}
+          dev-packages: "mypy pytest pip-audit==2.10.1"
+      - name: Type check
+        working-directory: mcp-servers/${{ matrix.server }}
+        run: uv run mypy src --ignore-missing-imports --show-error-codes
+      - name: Tests (real data in, computed output checked)
+        working-directory: mcp-servers/${{ matrix.server }}
+        shell: bash
+        run: |
+          if ! compgen -G 'tests/test_*.py' > /dev/null && ! compgen -G 'tests/**/test_*.py' > /dev/null; then
+            echo "No unit tests: covered by the installed-server smoke"
+            exit 0
+          fi
+          select=()
+          if grep -q '"windows:' pyproject.toml; then select=(-m "not windows"); fi
+          uv run pytest -q "${select[@]}" --junitxml="$RUNNER_TEMP/junit.xml"
+          python3 ../../scripts/assert_no_skipped_tests.py "$RUNNER_TEMP/junit.xml"
+      - name: Dependency audit
+        working-directory: mcp-servers/${{ matrix.server }}
+        shell: bash
+        run: |
+          # Reviewed advisories without a fixed release live in .pip-audit-ignore,
+          # one ID per line with the reason the server is not exposed.
+          ignore_args=()
+          if [ -f .pip-audit-ignore ]; then
+            while read -r id _; do
+              case "$id" in ''|'#'*) continue ;; esac
+              ignore_args+=(--ignore-vuln "$id")
+            done < .pip-audit-ignore
+          fi
+          uv run pip-audit "${ignore_args[@]}"
+
+  build:
+    name: Build distributions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+          enable-cache: false
+      - name: Build the launcher wheel and component archives
+        env:
+          UV_BUILD_CONSTRAINT: ${{ github.workspace }}/build-constraints.txt
+        run: |
+          uv build
+          uv run --no-project python scripts/verify_component_release.py --dist dist
+          uvx --from 'twine==6.2.0' twine check dist/*.whl dist/clio_kit-*.tar.gz
+      - name: Build every server package
+        shell: bash
+        env:
+          UV_BUILD_CONSTRAINT: ${{ github.workspace }}/build-constraints.txt
+        run: |
+          git config --global url.https://github.com/.insteadOf git@github.com:
+          server_dist="$RUNNER_TEMP/server-dist"
+          for server_dir in mcp-servers/*/; do
+            [ -f "$server_dir/pyproject.toml" ] || continue
+            uv build --directory "$server_dir" --out-dir "$server_dist/$(basename "$server_dir")"
+          done
+          uvx --from 'twine==6.2.0' twine check "$server_dist"/*/*
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: ci-distributions
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/components/
+          if-no-files-found: error
+          retention-days: 3
+
+  smoke:
+    name: Installed servers - start, list, call
+    needs: [changes, build]
+    if: needs.changes.outputs.smoke != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ci-distributions
+          path: dist
+      - name: Install the harness
+        run: |
+          git config --global url.https://github.com/.insteadOf git@github.com:
+          uv sync --frozen --extra verification
+      # Public services are called once, without retries: a failure is real.
+      - name: Every selected server, both protocol eras, chains and contracts
+        run: >-
+          uv run --frozen python scripts/verify_server_smoke.py
+          --dist dist --output "$RUNNER_TEMP/smoke"
+          --servers "${{ needs.changes.outputs.smoke }}" --jobs 4
+      - name: Python 3.10 floor - launcher installed on 3.10 calls a server
+        if: contains(format(',{0},', needs.changes.outputs.smoke), ',compression,')
+        run: >-
+          uv run --frozen python scripts/verify_server_smoke.py
+          --dist dist --output "$RUNNER_TEMP/smoke-py310" --python 3.10
+          --servers compression --modes auto --no-chains --no-contracts
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: smoke-evidence
+          path: |
+            ${{ runner.temp }}/smoke/results.json
+            ${{ runner.temp }}/smoke/*.stderr
+            ${{ runner.temp }}/smoke-py310/results.json
+            ${{ runner.temp }}/smoke-py310/*.stderr
+          if-no-files-found: ignore
+
+  parity:
+    name: Published manifests match live servers
+    needs: changes
+    if: needs.changes.outputs.smoke != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+      - name: Regenerate from live metadata and diff
+        shell: bash
+        run: |
+          git config --global url.https://github.com/.insteadOf git@github.com:
+          uv sync --frozen --all-extras --dev
+          log="$RUNNER_TEMP/generate.log"
+          # Servers extract on their own .python-version, not the launcher's 3.13.
+          uv run --frozen env -u UV_PYTHON python scripts/generate_server_json.py mcp-servers | tee "$log"
+          if grep -Eq 'Warning:|Skipped server\.json|^Failed:' "$log"; then
+            echo "::error::Every published MCP server must support live metadata extraction"
+            exit 1
+          fi
+          git diff --exit-code -- .claude-plugin claude_desktop_config.json \
+            mcp-servers plugins src/clio_kit/_mcp_contracts
+
+  os-smoke:
+    name: Installed launcher on ${{ matrix.os }}
+    needs: [changes, build]
+    if: needs.changes.outputs.launcher == 'true'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+          enable-cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ci-distributions
+          path: dist
+      - name: Install the wheel, initialize, list and call
+        shell: bash
+        run: |
+          uv sync --frozen --extra verification
+          uv run --frozen python scripts/verify_server_smoke.py \
+            --dist dist --output "$RUNNER_TEMP/os-smoke" \
+            --servers compression --no-chains --no-contracts
+
+  acceptance:
+    name: Client acceptance
+    needs: changes
+    if: needs.changes.outputs.launcher == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          python-version: "3.13"
+          enable-cache: true
+          cache-dependency-glob: "**/uv.lock"
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: "1.25.0"
+          cache-dependency-path: tests/fixtures/mcp-servers/go/go.sum
+      - uses: actions/cache@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
+        with:
+          path: ~/.npm
+          key: npm-clients-claude-2.1.346-codex-0.177.3-skills-1.10.1-${{ hashFiles('tests/fixtures/mcp-servers/typescript/package-lock.json') }}
+      - name: Install clients
+        run: |
+          uv sync --frozen --dev --extra verification
+          npm install --global @anthropic-ai/claude-code@2.1.346 @openai/codex@0.177.3 skills@1.10.1
+      - name: TypeScript and Go fixtures build from source
+        run: |
+          npm ci --prefix tests/fixtures/mcp-servers/typescript
+          npm run build --prefix tests/fixtures/mcp-servers/typescript
+          git diff --exit-code -- tests/fixtures/mcp-servers/typescript/bundle/
+          cd tests/fixtures/mcp-servers/go
+          go mod verify
+          go vet ./...
+          go test ./...
+      - name: Sync catalogues
+        run: uv run --frozen clio-kit marketplace sync
+      - name: Skills CLI
+        run: uv run --frozen python scripts/verify_skills_cli.py
+      - name: Selective downloads from an empty component cache
+        run: uv run --frozen python scripts/verify_partial_install.py --output "$RUNNER_TEMP/partial"
+      - name: Folder-based component contributions
+        run: uv run --frozen python scripts/verify_local_components.py --output "$RUNNER_TEMP/local"
+      - name: External plugin transports and actual MCP use
+        run: uv run --frozen python scripts/verify_external_contributions.py --output "$RUNNER_TEMP/external"
+      - name: Installed plugin hooks execute and block
+        run: uv run --frozen python scripts/verify_plugin_hooks.py --output "$RUNNER_TEMP/hooks"
+      - name: Installed wheel through Claude Code and Codex
+        run: uv run --frozen python scripts/verify_marketplace_install.py --output "$RUNNER_TEMP/acceptance" --codex
+      - name: Dataset-report workflow and verification hook
+        run: |
+          uv run --frozen python scripts/verify_dataset_report.py --output "$RUNNER_TEMP/report" --installed "$RUNNER_TEMP/acceptance/installed"
+          uv run --frozen python scripts/verify_dataset_report.py --output "$RUNNER_TEMP/external-report" --installed "$RUNNER_TEMP/acceptance/installed" --external
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: acceptance-evidence
+          path: |
+            ${{ runner.temp }}/*/results.json
+            ${{ runner.temp }}/*/*.log
+          if-no-files-found: ignore
+
+  windows:
+    name: Windows process tree (jarvis)
+    needs: changes
+    if: needs.changes.outputs.jarvis == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-mcp
+        with:
+          mcp: jarvis
+          dev-packages: pytest
+      - name: Real Job Object containment
+        shell: bash
+        run: |
+          uv run --directory mcp-servers/jarvis pytest -q -m windows \
+            tests/test_windows_process_tree.py --junitxml="$RUNNER_TEMP/junit.xml"
+          python scripts/assert_no_skipped_tests.py "$RUNNER_TEMP/junit.xml"
+
+  search:
+    name: clio-agentic-search
+    needs: changes
+    if: needs.changes.outputs.search == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: clio-agentic-search
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+      - run: uv sync --locked --dev
+      - run: uv run mypy src/ --ignore-missing-imports --show-error-codes
+      - run: |
+          uv run pytest -q --ignore=tests/benchmarks --junitxml="$RUNNER_TEMP/junit.xml"
+          uv run python ../scripts/assert_no_skipped_tests.py "$RUNNER_TEMP/junit.xml"

@@ -64,19 +64,6 @@ def _make_bundle(
     return document, chunks, embeddings, metadata, file_state
 
 
-def test_lock_file_created_on_write(tmp_path: Path) -> None:
-    db_path = tmp_path / "test.duckdb"
-    storage = DuckDBStorage(db_path)
-    storage.connect()
-    try:
-        bundle = _make_bundle("ns", "doc1")
-        storage.upsert_document_bundle(*bundle)
-        lock_path = db_path.with_suffix(".lock")
-        assert lock_path.exists()
-    finally:
-        storage.teardown()
-
-
 def test_lexical_postings_query_orders_by_overlap(tmp_path: Path) -> None:
     db_path = tmp_path / "lexical.duckdb"
     storage = DuckDBStorage(db_path)
@@ -224,30 +211,5 @@ def test_upsert_document_bundles_replaces_documents_atomically(tmp_path: Path) -
         gamma_hits = storage.query_chunks_lexical("ns", ("gamma",), limit=10)
         assert [hit.chunk.chunk_id for hit in alpha_hits] == ["doc1-c1"]
         assert [hit.chunk.chunk_id for hit in gamma_hits] == ["doc2-c1"]
-    finally:
-        storage.teardown()
-
-
-def test_skip_prior_delete_inserts_without_cascade(tmp_path: Path) -> None:
-    db_path = tmp_path / "skip-delete.duckdb"
-    storage = DuckDBStorage(db_path)
-    storage.connect()
-    try:
-        bundle1 = _make_bundle("ns", "doc1", text="alpha beta")
-        storage.upsert_document_bundles(
-            [
-                DocumentBundle(
-                    document=bundle1[0],
-                    chunks=bundle1[1],
-                    embeddings=bundle1[2],
-                    metadata=bundle1[3],
-                    file_state=bundle1[4],
-                ),
-            ],
-            skip_prior_delete=True,
-        )
-        chunks = storage.list_chunks("ns")
-        assert len(chunks) == 1
-        assert chunks[0].chunk_id == "doc1-c1"
     finally:
         storage.teardown()

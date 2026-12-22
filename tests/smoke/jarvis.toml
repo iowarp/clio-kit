@@ -1,0 +1,16 @@
+# A real JARVIS-CD pipeline is created on disk in an initialized root under {work},
+# then described back from its stored pipeline.yaml.
+
+[env]
+JARVIS_ROOT = "{work}"
+JARVIS_MCP_LOCK_DIR = "{work}/locks"
+
+[[call]]
+tool = "jarvis_create_pipeline"
+arguments = { pipeline_id = "smoke_pipeline" }
+expect = ["smoke_pipeline", "created"]
+
+[[call]]
+tool = "jarvis_describe"
+arguments = { target = "pipeline", pipeline_id = "smoke_pipeline" }
+expect = ["smoke_pipeline", "\"target\":\"pipeline\"", "\"packages\":[]"]

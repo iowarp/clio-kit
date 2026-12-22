@@ -154,7 +154,7 @@ async def lifespan(app):
 # Create FastMCP server with lifespan and instructions
 mcp = FastMCP(
     name="hdf5",
-    version="2.3.2",
+    version="2.3.3",
     instructions="""
         HDF5 FastMCP provides comprehensive HDF5 file operations with AI intelligence.
 
@@ -2348,9 +2348,9 @@ def main():
         format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
     )
 
-    # Set data directory if provided
+    # The config was built at import, so the flag updates it directly
     if args.data_dir:
-        os.environ["HDF5_MCP_DATA_DIR"] = str(args.data_dir)
+        config.hdf5.data_dir = args.data_dir.resolve()
 
     # No need to call initialize() - lifespan handles it
     # Server initialization now happens in lifespan context manager

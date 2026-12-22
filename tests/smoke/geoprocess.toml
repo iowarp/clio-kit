@@ -1,0 +1,8 @@
+# Reprojects lon 1, lat 45 from EPSG:4326 to Web Mercator: x = 111319.491 m, y = 5621521.486 m.
+[env]
+CLIO_KIT_ARTIFACTS = "{work}"
+
+[[call]]
+tool = "reproject"
+arguments = { source = "{work}/point.geojson", dst_crs = "EPSG:3857" }
+expect = ["EPSG:3857", "111319.491", "5621521.486"]

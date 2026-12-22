@@ -67,6 +67,7 @@ asyncio_mode = "auto"
 markers = [
   "integration: integration tests that may exercise multiple components",
   "performance: performance-oriented tests",
+  "windows: Windows-only real process-tree tests",
 ]
 
 [tool.ruff.lint]

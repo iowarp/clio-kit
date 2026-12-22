@@ -1,0 +1,9 @@
+# No slicer binary exists on a stock runner and no tool reads raw G-code without a saved slice, so this checks the server's own typed slicer_missing answer.
+[env]
+SLICER_MCP_HOME = "{work}"
+
+[[call]]
+tool = "list_printers"
+arguments = { printer = "Prusa MK4" }
+error = true
+expect = ["[slicer_missing]", "No 3D-printing slicer was found on this machine"]

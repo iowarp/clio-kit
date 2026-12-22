@@ -199,7 +199,11 @@ def verify(output: Path) -> None:
     )
     run("add", ["claude", "plugin", "marketplace", "add", str(checkout)])
     run("install", ["claude", "plugin", "install", "dropin-workflow@clio-kit"])
-    installed = json.loads(run("list", ["claude", "plugin", "list", "--json"]))
+    installed = [
+        e
+        for e in json.loads(run("list", ["claude", "plugin", "list", "--json"]))
+        if not e["id"].endswith("@builtin")
+    ]
     assert {e["id"].split("@")[0] for e in installed} == set(
         manifest["dependencies"]
     ) | {"dropin-workflow"}
@@ -360,7 +364,11 @@ def verify(output: Path) -> None:
         "uninstall",
         ["claude", "plugin", "uninstall", "dropin-workflow@clio-kit", "--prune", "-y"],
     )
-    assert json.loads(run("empty-list", ["claude", "plugin", "list", "--json"])) == []
+    assert [
+        e
+        for e in json.loads(run("empty-list", ["claude", "plugin", "list", "--json"]))
+        if not e["id"].endswith("@builtin")
+    ] == []
     run("remove", ["claude", "plugin", "marketplace", "remove", "clio-kit"])
     # New plugin-local resources must join the wheel without a pyproject entry.
     extra = tools / "skills/local-tool-guide"

@@ -17,15 +17,29 @@
   html, body { margin: 0; height: 100%; font: 13px var(--font-sans); }
   body { display: flex; flex-direction: column; min-height: 520px;
     background: var(--color-background-primary); color: var(--color-text-primary); }
-  #status { padding: 6px 10px; border-bottom: 1px solid var(--color-border-primary); }
+  /* One bar at any width and in any language: the words wrap beside the button, which
+     keeps to the bar's right (its own label wraps too in a narrow pocket). */
+  #status { display: flex; align-items: center; gap: 8px; padding: 6px 10px;
+    border-bottom: 1px solid var(--color-border-primary); }
   #status[hidden] { display: none; }
-  #status button { font: inherit; margin-left: 8px; }
+  #status .words { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+  #status button { font: inherit; flex: none; max-width: 50%; white-space: normal;
+    overflow-wrap: anywhere; }
   #stage { flex: 1; position: relative; display: flex; min-height: 480px; }
   #frame { flex: 1; width: 100%; border: 0; min-height: 480px; }
   #frame[hidden] { display: none; }
   #kept { position: absolute; inset: 0; overflow: hidden; }
   #kept[hidden] { display: none; }
   #kept img { position: absolute; }
+  /* A kept picture stays where the live page showed it: the status line lies over
+     its top (the page's own bar there) rather than pushing it down. The picture is
+     cut below the bar (--status-height) instead of lying under it, so nothing that
+     paints pictures over boxes (a host's snapshot) hides the bar's lower part. */
+  body.keeping { position: relative; }
+  body.keeping #status { position: absolute; top: 0; left: 0; right: 0; z-index: 1;
+    background: var(--color-background-primary); }
+  body.keeping #kept { top: var(--status-height, 0px); }
+  body.keeping #kept img.placed { margin-top: calc(-1 * var(--status-height, 0px)); }
 </style>
 </head>
 <body>
@@ -40,10 +54,15 @@
   const PROTOCOL = '2026-01-26';
   const SERVICE_KEY = 'ai.iowarp.clio/service';
   const statusBox = document.getElementById('status');
+  // The bar's height at its current width and words, for a kept picture cut below it.
+  new ResizeObserver(() => {
+    document.body.style.setProperty('--status-height', statusBox.hidden ? '0px' : statusBox.offsetHeight + 'px');
+  }).observe(statusBox);
   const frame = document.getElementById('frame');
   const pending = new Map();
   let nextId = 1;
   let serviceUrl = null;
+  let hadService = false;
   let hostContext = {};
   let latest = null;
   let lastSent = 0;
@@ -59,24 +78,53 @@
   const kept = document.getElementById('kept');
   const keptImage = kept.querySelector('img');
   let keptPicture = false;
+  // A picture without its place (the front's, for a view loaded again) is fitted whole
+  // into the stage, its own box sized to it: something that draws an image into its
+  // box (a host's snapshot) then shows it unstretched, as the page does.
+  function fitKeptImage() {
+    if (keptImage.classList.contains('placed')) return;
+    const width = keptImage.naturalWidth, height = keptImage.naturalHeight;
+    const room = kept.getBoundingClientRect();
+    if (!width || !height || !room.width || !room.height) return;
+    const scale = Math.min(room.width / width, room.height / height);
+    keptImage.style.width = Math.round(width * scale) + 'px';
+    keptImage.style.height = Math.round(height * scale) + 'px';
+    keptImage.style.left = Math.round((room.width - width * scale) / 2) + 'px';
+    keptImage.style.top = Math.round((room.height - height * scale) / 2) + 'px';
+  }
+  keptImage.addEventListener('load', fitKeptImage);
+  new ResizeObserver(fitKeptImage).observe(kept);
+  // The bridge's picture not yet handed to the front, which keeps it (view_status's
+  // picture) so this view, loaded again once ParaView went, still shows it.
+  let pictureForFront = '';
   function keepPicture(data) {
     if (typeof data.url !== 'string' || !data.url.startsWith('data:image/')) return;
-    // Placed as it was in the page, at its own size: a status line above the frame
-    // may shorten the space, which crops the picture rather than stretching it.
-    const place = (value) => (Number.isFinite(value) ? Math.round(value) + 'px' : '0');
+    // The bridge's copy is of its whole page, the picture where the page showed it;
+    // laid at the stage's corner at its own size, it sits where the live one was (a
+    // smaller stage crops it rather than stretching it). One the front kept for a
+    // view loaded again comes without its size and fills the stage, fitted.
+    const placed = Number.isFinite(data.width) && Number.isFinite(data.height);
+    const place = (value, whole) => (Number.isFinite(value) ? Math.round(value) + 'px' : placed ? '0' : whole);
     keptImage.src = data.url;
-    keptImage.style.left = place(data.left);
-    keptImage.style.top = place(data.top);
-    keptImage.style.width = place(data.width);
-    keptImage.style.height = place(data.height);
-    keptImage.style.objectFit = 'contain';
+    keptImage.style.left = place(data.left, '0');
+    keptImage.style.top = place(data.top, '0');
+    keptImage.style.width = place(data.width, '100%');
+    keptImage.style.height = place(data.height, '100%');
+    keptImage.classList.toggle('placed', placed);
+    fitKeptImage();
     kept.style.background = typeof data.background === 'string' ? data.background : '';
     keptPicture = true;
     kept.hidden = false;
+    document.body.classList.add('keeping');
+    // The page it came from has lost its link or its pvserver and draws nothing
+    // more: it goes out of the stage, so nothing it shows (trame's own notice) sits
+    // beside the picture, and a reload brings it back once ParaView is there.
+    frame.hidden = true;
   }
   function dropKeptPicture() {
     keptPicture = false;
     kept.hidden = true;
+    document.body.classList.remove('keeping');
     keptImage.removeAttribute('src');
   }
   function pictureShown() { return drawn || keptPicture; }
@@ -90,6 +138,7 @@
       stopReconnecting: 'Stop reconnecting',
       noService: 'This host did not give the view its ParaView service, so the live view cannot open here. '
         + 'The agent can still show the scene with the capture tool.',
+      waitingForService: 'Waiting for the run\'s ParaView service to start…',
       lostLink: 'Lost the link to ParaView. The scene is kept there; reconnecting.',
       couldNotOpen: 'ParaView could not open the view.',
       notStarted: 'The host did not start the view: {0}.',
@@ -101,6 +150,25 @@
       stillTrying: ' Still trying.',
       keptBelow: ' The last picture stays below and no longer changes.',
       keptAlt: 'The last picture ParaView drew',
+      reason_pvserver_quiet: 'The pvserver at {pvserver} has accepted no connection for {seconds} s, so it seems to '
+        + 'have ended.',
+      reason_pvserver_quiet_here: 'The pvserver has accepted no connection for {seconds} s, so it seems to have ended.',
+      reason_pvserver_closed_again: 'The pvserver closed the connection again right after ParaView rejoined it, so it '
+        + 'seems to have ended.',
+      reason_pvserver_closed: 'The pvserver closed its connection, so this view has stopped.',
+      reason_node_stopped: 'ParaView stopped, so this view has stopped.',
+      reason_relaunch_stopped: 'Reconnecting was stopped.',
+      reason_view_moved: 'ParaView started again, but this view did not come back here.',
+      reason_connector_moved: 'The ParaView connection setting now names another pvserver ({pvserver}), so this '
+        + 'view has ended.',
+      reason_connector_cleared: 'The ParaView connection setting no longer names a pvserver, so this view has ended.',
+      reason_run_ended: 'This run has finished, so this view has ended.',
+      reason_stopped: 'ParaView has stopped, so this view has ended.',
+      reason_rejoining: 'the connection to the pvserver closed; joining it again',
+      reason_restarting: 'ParaView stopped; starting it again',
+      reason_waiting_link: 'waiting for the link to the pvserver to come back',
+      reasonTry: ' (try {tries})',
+      sentenceEnd: '.',
       statusFailed: 'This view could not ask whether ParaView still runs, so it cannot say why it shows no '
         + 'live picture; it keeps asking. The host said: ',
     },
@@ -110,6 +178,7 @@
       stopReconnecting: 'Dejar de reconectar',
       noService: 'La aplicación anfitriona no dio a la vista su servicio de ParaView, así que la vista en vivo '
         + 'no puede abrirse aquí. El agente aún puede mostrar la escena con la herramienta de captura.',
+      waitingForService: 'Esperando a que inicie el servicio de ParaView de esta ejecución…',
       lostLink: 'Se perdió la conexión con ParaView. La escena se conserva allí; reconectando.',
       couldNotOpen: 'ParaView no pudo abrir la vista.',
       notStarted: 'La aplicación anfitriona no inició la vista: {0}.',
@@ -121,6 +190,27 @@
       stillTrying: ' Seguimos intentándolo.',
       keptBelow: ' La última imagen queda debajo y ya no cambia.',
       keptAlt: 'La última imagen que dibujó ParaView',
+      reason_pvserver_quiet: 'El pvserver en {pvserver} no ha aceptado ninguna conexión en {seconds} s, así que '
+        + 'parece que ha terminado.',
+      reason_pvserver_quiet_here: 'El pvserver no ha aceptado ninguna conexión en {seconds} s, así que parece que ha '
+        + 'terminado.',
+      reason_pvserver_closed_again: 'El pvserver volvió a cerrar la conexión justo después de que ParaView se uniera '
+        + 'de nuevo, así que parece que ha terminado.',
+      reason_pvserver_closed: 'El pvserver cerró su conexión, así que esta vista se ha detenido.',
+      reason_node_stopped: 'ParaView se detuvo, así que esta vista se ha detenido.',
+      reason_relaunch_stopped: 'Se detuvo la reconexión.',
+      reason_view_moved: 'ParaView volvió a iniciarse, pero esta vista no regresó aquí.',
+      reason_connector_moved: 'La configuración de conexión de ParaView ahora indica otro pvserver ({pvserver}), '
+        + 'así que esta vista ha terminado.',
+      reason_connector_cleared: 'La configuración de conexión de ParaView ya no indica ningún pvserver, así que esta '
+        + 'vista ha terminado.',
+      reason_run_ended: 'Esta ejecución ha terminado, así que esta vista ha finalizado.',
+      reason_stopped: 'ParaView se ha detenido, así que esta vista ha terminado.',
+      reason_rejoining: 'se cerró la conexión con el pvserver; uniéndose de nuevo',
+      reason_restarting: 'ParaView se detuvo; iniciándolo de nuevo',
+      reason_waiting_link: 'esperando a que vuelva el enlace con el pvserver',
+      reasonTry: ' (intento {tries})',
+      sentenceEnd: '.',
       statusFailed: 'Esta vista no pudo preguntar si ParaView sigue en marcha, así que no puede decir por qué '
         + 'no muestra una imagen en vivo; sigue preguntando. La aplicación anfitriona dijo: ',
     },
@@ -130,6 +220,7 @@
       stopReconnecting: '再接続を停止',
       noService: 'このホストはビューに ParaView サービスを渡していないため、ここではライブビューを開けません。'
         + 'エージェントはキャプチャツールでシーンを表示できます。',
+      waitingForService: 'この実行の ParaView サービスが開始するのを待っています…',
       lostLink: 'ParaView との接続が切れました。シーンは ParaView 側に保持されています。再接続しています。',
       couldNotOpen: 'ParaView はビューを開けませんでした。',
       notStarted: 'ホストがビューを開始しませんでした: {0}。',
@@ -141,6 +232,23 @@
       stillTrying: ' 引き続き試行しています。',
       keptBelow: ' 最後の画像は下に残り、もう変わりません。',
       keptAlt: 'ParaView が最後に描画した画像',
+      reason_pvserver_quiet: '{pvserver} の pvserver が {seconds} 秒間接続を受け付けていないため、終了したようです。',
+      reason_pvserver_quiet_here: 'pvserver が {seconds} 秒間接続を受け付けていないため、終了したようです。',
+      reason_pvserver_closed_again: 'ParaView が再接続した直後に pvserver が再び接続を閉じたため、終了したようです。',
+      reason_pvserver_closed: 'pvserver が接続を閉じたため、このビューは停止しました。',
+      reason_node_stopped: 'ParaView が停止したため、このビューは停止しました。',
+      reason_relaunch_stopped: '再接続は停止されました。',
+      reason_view_moved: 'ParaView は再起動しましたが、このビューはここに戻りませんでした。',
+      reason_connector_moved: 'ParaView の接続設定が別の pvserver ({pvserver}) を指すようになったため、'
+        + 'このビューは終了しました。',
+      reason_connector_cleared: 'ParaView の接続設定が pvserver を指さなくなったため、このビューは終了しました。',
+      reason_run_ended: 'この実行が終了したため、このビューは終了しました。',
+      reason_stopped: 'ParaView が停止したため、このビューは終了しました。',
+      reason_rejoining: 'pvserver との接続が閉じたため、再接続しています',
+      reason_restarting: 'ParaView が停止したため、再起動しています',
+      reason_waiting_link: 'pvserver へのリンクが戻るのを待っています',
+      reasonTry: '（試行 {tries}）',
+      sentenceEnd: '。',
       statusFailed: 'このビューは ParaView がまだ動いているか確認できなかったため、ライブ画像が表示されない理由を'
         + '示せません。確認を続けています。ホストの応答: ',
     },
@@ -150,6 +258,7 @@
       stopReconnecting: 'Διακοπή επανασύνδεσης',
       noService: 'Η εφαρμογή υποδοχής δεν έδωσε στην προβολή την υπηρεσία ParaView, οπότε η ζωντανή προβολή '
         + 'δεν μπορεί να ανοίξει εδώ. Ο πράκτορας μπορεί ακόμη να δείξει τη σκηνή με το εργαλείο λήψης εικόνας.',
+      waitingForService: 'Αναμονή να ξεκινήσει η υπηρεσία ParaView αυτής της εκτέλεσης…',
       lostLink: 'Χάθηκε η σύνδεση με το ParaView. Η σκηνή διατηρείται εκεί. Γίνεται επανασύνδεση.',
       couldNotOpen: 'Το ParaView δεν μπόρεσε να ανοίξει την προβολή.',
       notStarted: 'Η εφαρμογή υποδοχής δεν ξεκίνησε την προβολή: {0}.',
@@ -161,6 +270,27 @@
       stillTrying: ' Συνεχίζουμε να προσπαθούμε.',
       keptBelow: ' Η τελευταία εικόνα μένει από κάτω και δεν αλλάζει πια.',
       keptAlt: 'Η τελευταία εικόνα που σχεδίασε το ParaView',
+      reason_pvserver_quiet: 'Ο pvserver στο {pvserver} δεν έχει δεχτεί καμία σύνδεση για {seconds} s, οπότε '
+        + 'φαίνεται ότι έχει τερματιστεί.',
+      reason_pvserver_quiet_here: 'Ο pvserver δεν έχει δεχτεί καμία σύνδεση για {seconds} s, οπότε φαίνεται ότι έχει '
+        + 'τερματιστεί.',
+      reason_pvserver_closed_again: 'Ο pvserver έκλεισε ξανά τη σύνδεση αμέσως μόλις το ParaView συνδέθηκε πάλι, '
+        + 'οπότε φαίνεται ότι έχει τερματιστεί.',
+      reason_pvserver_closed: 'Ο pvserver έκλεισε τη σύνδεσή του, οπότε αυτή η προβολή σταμάτησε.',
+      reason_node_stopped: 'Το ParaView σταμάτησε, οπότε αυτή η προβολή σταμάτησε.',
+      reason_relaunch_stopped: 'Η επανασύνδεση διακόπηκε.',
+      reason_view_moved: 'Το ParaView ξεκίνησε ξανά, αλλά αυτή η προβολή δεν επέστρεψε εδώ.',
+      reason_connector_moved: 'Η ρύθμιση σύνδεσης του ParaView δείχνει πλέον άλλον pvserver ({pvserver}), οπότε '
+        + 'αυτή η προβολή τερματίστηκε.',
+      reason_connector_cleared: 'Η ρύθμιση σύνδεσης του ParaView δεν δείχνει πλέον κανέναν pvserver, οπότε αυτή η '
+        + 'προβολή τερματίστηκε.',
+      reason_run_ended: 'Αυτή η εκτέλεση ολοκληρώθηκε, οπότε αυτή η προβολή τερματίστηκε.',
+      reason_stopped: 'Το ParaView σταμάτησε, οπότε αυτή η προβολή τερματίστηκε.',
+      reason_rejoining: 'η σύνδεση με τον pvserver έκλεισε· γίνεται νέα σύνδεση',
+      reason_restarting: 'το ParaView σταμάτησε· ξεκινά ξανά',
+      reason_waiting_link: 'αναμονή να επανέλθει η σύνδεση με τον pvserver',
+      reasonTry: ' (προσπάθεια {tries})',
+      sentenceEnd: '.',
       statusFailed: 'Αυτή η προβολή δεν μπόρεσε να ρωτήσει αν το ParaView εκτελείται ακόμη, οπότε δεν μπορεί να πει '
         + 'γιατί δεν δείχνει ζωντανή εικόνα. Συνεχίζει να ρωτά. Η εφαρμογή υποδοχής απάντησε: ',
     },
@@ -199,7 +329,10 @@
   function showStatus(text, button) {
     redraw = () => showStatus(text, button);
     statusBox.hidden = false;
-    statusBox.textContent = typeof text === 'function' ? text() : text;
+    const said = document.createElement('span');
+    said.className = 'words';
+    said.textContent = typeof text === 'function' ? text() : text;
+    statusBox.replaceChildren(said);
     if (button) {
       const spec = button === true ? { label: () => words.reconnect, onClick: () => loadFrame() } : button;
       const element = document.createElement('button');
@@ -235,7 +368,16 @@
 
   function serviceFrom(context) {
     const entry = context && context[SERVICE_KEY];
-    return entry && typeof entry.url === 'string' ? entry.url : null;
+    return entry && typeof entry.url === 'string' && entry.url ? entry.url : null;
+  }
+
+  function serviceMeta(context) {
+    const entry = context && context[SERVICE_KEY];
+    if (!entry || typeof entry !== 'object') return { status: '', reason: '' };
+    return {
+      status: typeof entry.status === 'string' ? entry.status : '',
+      reason: typeof entry.reason === 'string' ? entry.reason : '',
+    };
   }
 
   // Whether ParaView's bridge answered in the page loaded last.
@@ -252,7 +394,7 @@
     if (!frame.src || stopped) return;
     setTimeout(() => {
       if (pageReady || linkUp || stopped || checking || relaunching) return;
-      request('tools/call', { name: 'view_status', arguments: statusArguments() })
+      askStatus()
         .then((result) => {
           const status = (result && result.structuredContent) || {};
           if (pageReady || linkUp || stopped) return;
@@ -282,32 +424,131 @@
     }, wait);
   }
 
+  // The HTTP status the host answered for ParaView's page when it refused it (its
+  // path to ParaView's node half is down), else 0; view_status words it for the agent.
+  let pageRefusal = 0;
+  let loads = 0;
   function loadFrame() {
     if (!serviceUrl) {
-      showStatus(() => words.noService);
+      const meta = serviceMeta(hostContext);
+      if (meta.reason === 'run_ended' || hadService) {
+        endRun();
+      } else if (meta.status === 'waiting_for_service') {
+        waitForService();
+      } else {
+        failView(() => words.noService, EN.noService);
+      }
       return;
     }
-    const base = new URL(serviceUrl, document.baseURI);
-    if (!base.pathname.endsWith('/')) base.pathname += '/';
-    // trame connects its WebSocket beside its page, under the same route.
-    const page = new URL('index.html', base);
-    page.search = base.search;
+    let page;
+    try {
+      const base = new URL(serviceUrl, document.baseURI);
+      if (!base.pathname.endsWith('/')) base.pathname += '/';
+      // trame connects its WebSocket beside its page, under the same route.
+      page = new URL('index.html', base);
+      page.search = base.search;
+    } catch (error) {
+      const reason = error && error.message;
+      failView(
+        () => words.notStarted.replace('{0}', reason || words.unknownError),
+        EN.notStarted.replace('{0}', reason || EN.unknownError),
+      );
+      return;
+    }
     if (!waiting) showStatus(() => words.opening);
-    frame.hidden = false;
-    // The page stays out of sight until ParaView's bridge answers in it: a proxy
-    // that could not reach ParaView answers with an error document instead.
-    frame.style.visibility = 'hidden';
     pageReady = false;
     drawn = false;
-    frame.src = page.href;
     clearTimeout(checkTimer);
-    checkTimer = setTimeout(() => { if (!linkUp) checkParaView(); }, LINK_WAIT_MS);
+    const load = ++loads;
+    // Only ParaView's own page goes in the frame, so it is asked for first. A host
+    // whose path to ParaView is down (its node half gone, the forward to it closed)
+    // answers with an error document of its own; a frame that loaded one holds its
+    // text, which a host that reads the page's content (a snapshot) shows over the
+    // kept picture, however the frame is hidden. A refused page stays out, and the
+    // front says why. A host that does not let the view read its answer (its own
+    // errors carry no CORS for the view) leaves the front to say whether ParaView's
+    // node half answers: the page loads only then.
+    const put = () => {
+      if (load !== loads || stopped) return;
+      frame.hidden = false;
+      // The page stays out of sight until ParaView's bridge answers in it.
+      frame.style.visibility = 'hidden';
+      frame.src = page.href;
+      checkTimer = setTimeout(() => { if (!linkUp) checkParaView(); }, LINK_WAIT_MS);
+    };
+    fetch(page.href, { cache: 'no-store', credentials: 'omit' })
+      .then((response) => {
+        if (response.body) response.body.cancel().catch(() => {});
+        return response.ok ? 0 : response.status;
+      }, () => -1)
+      .then((answer) => {
+        if (load !== loads || stopped) return;
+        pageRefusal = Math.max(0, answer);
+        if (answer > 0) {
+          checkParaView();
+          return;
+        }
+        if (answer === 0) {
+          put();
+          return;
+        }
+        askStatus().then((result) => {
+          const state = ((result && result.structuredContent) || {}).state;
+          if (load !== loads || stopped) return;
+          if (state === 'relaunching' || state === 'lost') checkParaView();
+          else put();
+        }, put);
+      });
+  }
+
+  // A run-backed view opened before its ParaView service is up: wait without
+  // reporting a host failure; host-context-changed will deliver the URL once ready.
+  function waitForService() {
+    clearTimeout(retryTimer);
+    clearTimeout(checkTimer);
+    retryTimer = null;
+    frame.hidden = true;
+    showStatus(() => words.waitingForService);
+    if (waiting !== EN.waitingForService) {
+      waiting = EN.waitingForService;
+      tellHost('waiting', EN.waitingForService, EN.waitingForService, false);
+    }
+  }
+
+  // The run this view belonged to has finished and its service URL was cleared:
+  // keep the last frame below a plain notice instead of reporting a host failure.
+  function endRun() {
+    if (stopped === EN.reason_run_ended && pictureShown()) return;
+    stopView(EN.reason_run_ended, { kind: 'run_ended' });
+    if (!pictureShown()) {
+      askStatus().then((result) => {
+        const status = (result && result.structuredContent) || {};
+        if (stopped !== EN.reason_run_ended || pictureShown()) return;
+        if (typeof status.picture === 'string') {
+          takeFrontPicture(status);
+          stopView(EN.reason_run_ended, { kind: 'run_ended' });
+        }
+      }).catch(() => {});
+    }
+  }
+
+  // The view failed to open for good: show why, stop any pending load or retry,
+  // and tell the host as stopped in the same English words.
+  function failView(bannerText, hostText) {
+    stopped = hostText;
+    clearTimeout(retryTimer);
+    clearTimeout(checkTimer);
+    retryTimer = null;
+    frame.hidden = true;
+    showStatus(bannerText);
+    tellHost('stopped', hostText, hostText, false);
   }
 
   // ParaView stopped for good: say why, stop reconnecting, and tell the host. A
   // picture already drawn stays below the notice (a run that ended leaves its last
-  // frame to look at); it no longer changes.
-  function stopView(text) {
+  // frame to look at); it no longer changes. The person reads the plain reason
+  // (reasonText); the host is told the agent's text, which says what to do next.
+  function stopView(text, reason) {
     stopped = text;
     clearTimeout(retryTimer);
     clearTimeout(checkTimer);
@@ -315,11 +556,29 @@
     const keeps = keptPicture || (drawn && !frame.hidden && frame.style.visibility !== 'hidden');
     if (keptPicture) kept.hidden = false;
     if (!keeps || keptPicture) frame.hidden = true;
-    showStatus(() => (keeps ? stopped + words.keptBelow : stopped));
+    const plain = (w) => reasonText(w, reason, 'lost');
+    showStatus(() => (keeps ? plain(words) + words.keptBelow : plain(words)));
     const said = keeps
       ? 'The ParaView view stopped; it still shows its last picture, which no longer changes. '
       : 'The ParaView view stopped and shows nothing now. ';
-    tellHost('stopped', said + stopped, stopped, keeps);
+    tellHost('stopped', said + stopped, plain(EN), keeps);
+  }
+
+  // The person's words for why the view ended, or for what is under way to bring
+  // it back: view_status's reason (a kind and its facts) in the person's language.
+  // A reason this page has no words for reads as a plain end, or a plain rejoin.
+  function reasonText(w, reason, state) {
+    const r = reason && typeof reason === 'object' ? reason : {};
+    let key = 'reason_' + r.kind;
+    if (r.kind === 'pvserver_quiet' && !r.pvserver) key = 'reason_pvserver_quiet_here';
+    if (typeof EN[key] !== 'string') key = state === 'relaunching' ? 'reason_rejoining' : 'reason_stopped';
+    const fill = (template) => template
+      .replace('{pvserver}', String(r.pvserver || ''))
+      .replace('{seconds}', String(Number.isFinite(r.seconds) ? r.seconds : ''))
+      .replace('{tries}', String(r.tries || ''));
+    const said = fill(w[key] || EN[key]);
+    if (state !== 'relaunching') return said;
+    return said + (r.tries ? fill(w.reasonTry || EN.reasonTry) : '') + (w.sentenceEnd || EN.sentenceEnd);
   }
 
   // The one state the banner shows is the one the host is told, so its header and
@@ -351,6 +610,9 @@
   const FAILED_LOOKS = 3;
   let failedLooks = 0;
   let relaunching = false;
+  // Whether the page's node half said its pvserver connection closed: a ParaView
+  // that answers again has joined it once more, so the page loads from it at once.
+  let nodeLost = false;
   // What view_status needs to say why the view's ParaView went: its scene, and the
   // pvserver the connector named when it opened, for a view drawn there.
   function statusArguments() {
@@ -358,11 +620,30 @@
     const args = {};
     if (shown.scene) args.scene = shown.scene;
     if (typeof shown.connector_pvserver === 'string') args.connector_pvserver = shown.connector_pvserver;
+    if (pageRefusal) args.page_status = pageRefusal;
+    args.shows_picture = pictureShown();
     return args;
   }
-  function showRelaunch(text) {
-    const shown = EN.reconnecting + text;
-    showStatus(() => words.reconnecting + text, {
+  // Asks the front about ParaView, handing it the bridge's last picture once.
+  function askStatus() {
+    const args = statusArguments();
+    const handed = pictureForFront;
+    if (handed) args.picture = handed;
+    return request('tools/call', { name: 'view_status', arguments: args }).then((result) => {
+      if (handed && pictureForFront === handed) pictureForFront = '';
+      return result;
+    });
+  }
+  // A view loaded again while ParaView is gone or rejoining shows the last picture
+  // the front kept for it, under the banner, as the page before it did.
+  function takeFrontPicture(status) {
+    if (pictureShown() || typeof status.picture !== 'string') return;
+    keepPicture({ url: status.picture });
+  }
+  function showRelaunch(text, reason) {
+    const plain = (w) => reasonText(w, reason, 'relaunching');
+    const shown = EN.reconnecting + plain(EN);
+    showStatus(() => words.reconnecting + plain(words), {
       label: () => words.stopReconnecting,
       onClick: () => {
         const scene = opened && opened.structuredContent ? opened.structuredContent.scene : undefined;
@@ -379,7 +660,7 @@
   function checkParaView() {
     if (checking || stopped || linkUp) return;
     checking = true;
-    request('tools/call', { name: 'view_status', arguments: statusArguments() })
+    askStatus()
       .then((result) => {
         if (stopped || linkUp) return;
         failedLooks = 0;
@@ -389,18 +670,24 @@
         // so the checks below go on instead of waiting on a relaunch that has gone.
         const wasRelaunching = relaunching;
         if (status.state !== 'relaunching') relaunching = false;
-        if (status.state === 'lost') { stopView(text); return; }
+        if (status.state === 'lost') { takeFrontPicture(status); stopView(text, status.reason); return; }
         if (status.state === 'relaunching') {
           // ParaView's node half is being started again with this scene: say each
           // try, let the person stop it, and look again soon.
           relaunching = true;
-          showRelaunch(text);
+          takeFrontPicture(status);
+          // A page that never answered holds no ParaView (a host's error document,
+          // loaded unasked); it leaves the stage until ParaView is back.
+          if (!pageReady) frame.hidden = true;
+          showRelaunch(text, status.reason);
           clearTimeout(checkTimer);
           checkTimer = setTimeout(() => { if (!linkUp) checkParaView(); }, RELAUNCH_LOOK_MS);
           return;
         }
-        if (wasRelaunching && status.state === 'running') {
-          // Started again on the same port and token: load the page from it now.
+        if ((wasRelaunching || nodeLost) && status.state === 'running') {
+          // Started again (or joined again) on the same port and token: load the
+          // page from it now.
+          nodeLost = false;
           patience = 0;
           retries = 0;
           clearTimeout(retryTimer);
@@ -426,10 +713,11 @@
         // has had LOAD_WAITS looks at a free ParaView, or at once when ParaView is not
         // there; a ParaView busy with a long render cannot answer the page, so those
         // looks do not count. A first connect that failed before any link message
-        // never retries on its own.
+        // never retries on its own. A page the host refused was never loaded, so
+        // nothing is loading: it is asked for again, backing off.
         if (status.state !== 'busy') patience += 1;
-        const loading = status.state === 'busy'
-          || (status.state === 'running' && patience < LOAD_WAITS);
+        const loading = !pageRefusal && (status.state === 'busy'
+          || (status.state === 'running' && patience < LOAD_WAITS));
         if (status.state === 'closed' || loading) {
           checkTimer = setTimeout(() => { if (!linkUp) checkParaView(); }, LINK_WAIT_MS);
         } else {
@@ -472,8 +760,7 @@
     }
     if (t.steps > 1) {
       let line = 'Time step ' + (t.index + 1) + ' of ' + t.steps + ' (time ' + t.time + ')';
-      if (t.catching_up) line += ', catching up from the first step, then following the latest step.';
-      else if (t.follow_latest) line += ', following the latest step.';
+      if (t.follow_latest) line += ', following the latest step.';
       else line += ', parked by the person; ' + t.newer_steps + ' newer step(s) exist, latest time ' + t.latest_time + '.';
       parts.push(line);
     }
@@ -541,7 +828,6 @@
       newer_steps: t.newer_steps || 0,
       rows: t.chart ? (t.rows || 0) : null,
       follow_latest: t.follow_latest !== false,
-      catching_up: !!t.catching_up,
       growing: !!state.growing,
       selection: state.selection,
       representation: state.representation,
@@ -588,7 +874,12 @@
         sendTheme();
       } else if (data.type === 'clio.paraview.picture') {
         keepPicture(data);
+        pictureForFront = typeof data.url === 'string' ? data.url : '';
       } else if (data.type === 'clio.paraview.drawn') {
+        // Only a page that is linked and has its pvserver draws: one whose link or
+        // pvserver went may still load a last frame (its view refitting to a stage
+        // the status line shortened), which is not a picture to replace the kept one.
+        if (!linkUp || nodeLost) return;
         drawn = true;
         // A page that draws again replaces the picture kept from the one before.
         if (keptPicture && !stopped) dropKeptPicture();
@@ -596,11 +887,20 @@
         sentText = '';
         schedule();
       } else if (data.type === 'clio.paraview.lost' && data.text) {
-        stopView(String(data.text));
+        // This page's node half saw its pvserver connection close. Whether the
+        // pvserver ended is the front's to say: it joins it again with the same
+        // scenes, or says why the view ended. Only that end stops the view.
+        if (stopped) return;
+        linkUp = false;
+        nodeLost = true;
+        const said = String(data.text);
+        showStatus(() => (pictureShown() ? words.keptChecking : words.notDrawn) + said, true);
+        checkParaView();
       } else if (data.type === 'clio.paraview.link') {
         if (stopped) return;
         if (data.up) {
           linkUp = true;
+          nodeLost = false;
           showFrame();
           // The host was told nothing is drawn; the next report withdraws that.
           if (waiting) { sentText = ''; schedule(); }
@@ -630,8 +930,8 @@
       case 'ui/notifications/tool-result': {
         opened = data.params || null;
         if (opened && opened.isError) {
-          const text = (opened.content || []).map((c) => c.text || '').join('\n');
-          showStatus(() => text || words.couldNotOpen);
+          const text = (opened.content || []).map((c) => c.text || '').filter(Boolean).join('\n').trim();
+          failView(() => text || words.couldNotOpen, text || EN.couldNotOpen);
         }
         break;
       }
@@ -640,8 +940,25 @@
         const locale = localeFrom(data.params);
         if (locale) setLocale(locale);
         sendTheme();
+        const hasService = Boolean(data.params && Object.prototype.hasOwnProperty.call(data.params, SERVICE_KEY));
         const url = serviceFrom(data.params);
-        if (url && url !== serviceUrl) { serviceUrl = url; stopped = ''; waiting = ''; loadFrame(); }
+        const meta = serviceMeta(data.params);
+        if (url && url !== serviceUrl) {
+          hadService = true;
+          serviceUrl = url;
+          stopped = '';
+          waiting = '';
+          loadFrame();
+        } else if (hasService && !url) {
+          serviceUrl = null;
+          if (meta.reason === 'run_ended' || hadService) {
+            endRun();
+          } else if (meta.status === 'waiting_for_service') {
+            waitForService();
+          } else if (!stopped) {
+            loadFrame();
+          }
+        }
         break;
       }
       case 'ui/resource-teardown':
@@ -657,7 +974,7 @@
   setLocale(navigator.language);
   showStatus(() => words.opening);
   request('ui/initialize', {
-    appInfo: { name: 'paraview-view', version: '3.3.12' },
+    appInfo: { name: 'paraview-view', version: '3.3.21' },
     appCapabilities: { availableDisplayModes: ['inline', 'fullscreen'] },
     protocolVersion: PROTOCOL,
   }).then((result) => {
@@ -667,14 +984,18 @@
     notify('ui/notifications/initialized', {});
     notify('ui/notifications/size-changed', { width: document.body.clientWidth, height: 560 });
     serviceUrl = serviceFrom(hostContext);
-    loadFrame();
+    if (serviceUrl) hadService = true;
+    if (!stopped) loadFrame();
     const modes = hostContext.availableDisplayModes || [];
     if (modes.includes('fullscreen') && hostContext.displayMode !== 'fullscreen') {
       request('ui/request-display-mode', { mode: 'fullscreen' }).catch(() => {});
     }
   }).catch((error) => {
     const reason = error && error.message;
-    showStatus(() => words.notStarted.replace('{0}', reason || words.unknownError));
+    failView(
+      () => words.notStarted.replace('{0}', reason || words.unknownError),
+      EN.notStarted.replace('{0}', reason || EN.unknownError),
+    );
   });
 })();
 </script>

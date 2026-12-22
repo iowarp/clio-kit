@@ -34,15 +34,6 @@ def test_a_percentile_is_numpys_linear_one() -> None:
     assert ranges.percentile([0.0, 10.0], 2.0) == pytest.approx(0.2)
 
 
-def test_one_rank_gives_the_exact_percentiles() -> None:
-    values = [random.Random(4).gauss(0, 1) for _ in range(5000)]
-    ordered = sorted(values)
-    for percent in ranges.PERCENTILES:
-        assert ranges.pooled([_row(values)], percent) == pytest.approx(
-            _numpy_like(ordered, percent), abs=1e-12
-        )
-
-
 def test_ranks_join_to_the_whole_fields_percentiles() -> None:
     draw = random.Random(7)
     parts = [

@@ -1,0 +1,8 @@
+# RDKit builds and relaxes ethanol from SMILES: the canonical form, formula and 9 atoms come out of the real embedding.
+[env]
+CLIO_KIT_ARTIFACTS = "{work}"
+
+[[call]]
+tool = "smiles_to_structure"
+arguments = { smiles = "OCC", name = "ethanol", output_dir = "{work}" }
+expect = ['"canonical_smiles":"CCO"', '"formula":"C2H6O"', '"n_atoms":9']

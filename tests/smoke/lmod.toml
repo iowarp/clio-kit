@@ -1,0 +1,15 @@
+# Lmod is not installed on the runner (a real Lmod needs Lua and site modulefiles), so listing
+# modules fails with the server's own guidance; a path-like collection name is refused before
+# any module command runs.
+
+[[call]]
+tool = "module_avail"
+arguments = {}
+error = true
+expect = ["Module command not found", "LMOD_CMD"]
+
+[[call]]
+tool = "module_save"
+arguments = { collection_name = "../escape" }
+error = true
+expect = ["Invalid collection name"]

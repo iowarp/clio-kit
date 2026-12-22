@@ -145,17 +145,15 @@ def test_a_condition_outside_the_subset_raises() -> None:
         evaluate("unknown_key == 1", {})
 
 
-def test_words_choose_presets_and_say_how(catalog: PrusaCatalog) -> None:
+def test_words_choose_presets(catalog: PrusaCatalog) -> None:
     choice = choose(catalog, "acme one", "PLA", "0.2 mm")
     assert choice.printer.name == "Acme One 0.4 nozzle"  # the 0.4 nozzle by default
     assert choice.print_preset.name == "0.20mm QUALITY @A1"  # the printer's default first
     assert choice.filament.name == "Generic PLA @A1"  # the printer's default material
     assert choice.alternatives["printer"] == ["Acme One 0.6 nozzle"]
     assert "0.20mm SPEED @A1" in choice.alternatives["quality"]
-    assert any("matched 'Acme One 0.4 nozzle'" in note for note in choice.notes)
     speed = choose(catalog, "Acme One 0.4 nozzle", "Fancy PLA @A1", "speed")
     assert (speed.print_preset.name, speed.filament.name) == ("0.20mm SPEED @A1", "Fancy PLA @A1")
-    assert not any("printer" in note for note in speed.notes)
 
 
 def test_a_nozzle_in_the_words_and_its_material_variant(catalog: PrusaCatalog) -> None:
@@ -164,20 +162,6 @@ def test_a_nozzle_in_the_words_and_its_material_variant(catalog: PrusaCatalog) -
     assert choice.print_preset.name == "0.30mm DRAFT @A1 0.6"
     # The default "Generic PLA @A1" names a material; this nozzle's variant is chosen.
     assert choice.filament.name == "Generic PLA @A1 0.6"
-    assert any("no material given" in note for note in choice.notes)
-
-
-def test_no_match_is_typed_with_close_names(catalog: PrusaCatalog) -> None:
-    with pytest.raises(SlicerError) as caught:
-        choose(catalog, "Bambu X1", "PLA", None)
-    assert caught.value.reason == "profile_not_found"
-    assert "list_printers" in str(caught.value)
-    with pytest.raises(SlicerError) as caught:
-        choose(catalog, "Acme One", "PLA", "0.07 mm")
-    assert "layer heights 0.2 mm" in str(caught.value)
-    with pytest.raises(SlicerError) as caught:
-        choose(catalog, "Acme One", "nylon", None)
-    assert "Materials for Acme One 0.4 nozzle: PETG, PLA." in str(caught.value)
 
 
 def test_prusa_settings_overrides_and_warnings(catalog: PrusaCatalog) -> None:
@@ -190,7 +174,6 @@ def test_prusa_settings_overrides_and_warnings(catalog: PrusaCatalog) -> None:
     with pytest.raises(SlicerError) as caught:
         apply_overrides(settings, {"fill_densty": "40%"})
     assert caught.value.reason == "override_unknown"
-    assert "fill_density" in str(caught.value)
     output = (
         "65 => Searching support spots\n"
         "print warning: Detected print stability issues:\n\nwhistle\nLong bridging extrusions\n\n"

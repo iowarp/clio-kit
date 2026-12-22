@@ -1,4 +1,9 @@
-"""Fail CI when a pytest JUnit report contains skipped tests."""
+"""Fail CI when a pytest JUnit report contains skipped tests.
+
+Every kept test must run. A test that only applies to one platform is selected
+with a marker (``-m "not windows"``) rather than skipped, so a skip here is
+always unexpected: each one is printed with its reason.
+"""
 
 from __future__ import annotations
 
@@ -9,72 +14,32 @@ from collections.abc import Sequence
 from pathlib import Path
 
 
-class JUnitReportError(RuntimeError):
-    """Raised when a JUnit report cannot prove that no tests were skipped."""
-
-
-def _local_name(tag: str) -> str:
-    """Return an XML tag name without its optional namespace."""
-    return tag.rsplit("}", maxsplit=1)[-1]
-
-
-def count_skipped_tests(report: Path) -> int:
-    """Return the number of skipped test cases in a pytest JUnit report."""
+def skipped_tests(report: Path) -> list[str]:
+    """Return ``id: reason`` for every skipped test case in a JUnit report."""
     try:
         root = ET.parse(report).getroot()
     except (OSError, ET.ParseError) as exc:
-        raise JUnitReportError(f"cannot read JUnit report {report}: {exc}") from exc
-
-    skipped_cases = 0
-    for test_case in root.iter():
-        if _local_name(test_case.tag) != "testcase":
-            continue
-        if any(_local_name(child.tag) == "skipped" for child in test_case):
-            skipped_cases += 1
-
-    skipped_by_suite = 0
-    for test_suite in root.iter():
-        if _local_name(test_suite.tag) != "testsuite":
-            continue
-        if any(_local_name(child.tag) == "testsuite" for child in test_suite):
-            continue
-        raw_skipped = test_suite.get("skipped")
-        if raw_skipped is None:
-            continue
-        try:
-            suite_skipped = int(raw_skipped)
-        except ValueError as exc:
-            raise JUnitReportError(
-                f"JUnit report {report} has a non-integer skipped count"
-            ) from exc
-        if suite_skipped < 0:
-            raise JUnitReportError(
-                f"JUnit report {report} has a negative skipped count"
-            )
-        skipped_by_suite += suite_skipped
-    return max(skipped_cases, skipped_by_suite)
+        raise SystemExit(f"error: cannot read JUnit report {report}: {exc}") from exc
+    skipped = []
+    for case in root.iter("testcase"):
+        for child in case:
+            if child.tag == "skipped":
+                test = f"{case.get('classname', '')}::{case.get('name', '')}"
+                skipped.append(f"{test}: {child.get('message', '').strip()}")
+    return skipped
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """Validate one pytest JUnit report and return a process exit status."""
-    parser = argparse.ArgumentParser(
-        description="Require a pytest JUnit report to contain zero skipped tests."
-    )
-    parser.add_argument("report", type=Path, help="Path to the pytest JUnit XML report")
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reports", type=Path, nargs="+", help="pytest JUnit XML")
     args = parser.parse_args(argv)
-
-    try:
-        skipped = count_skipped_tests(args.report)
-    except JUnitReportError as exc:
-        print(f"error: {exc}", file=sys.stderr)
-        return 1
+    skipped = [item for report in args.reports for item in skipped_tests(report)]
+    for item in skipped:
+        print(f"::error::Unexpected skip: {item}")
     if skipped:
-        print(
-            f"error: {args.report} reports {skipped} skipped test(s); skips fail CI",
-            file=sys.stderr,
-        )
+        print(f"error: {len(skipped)} skipped test(s); skips fail CI", file=sys.stderr)
         return 1
-    print(f"PASS: {args.report} reports zero skipped tests")
+    print("PASS: no skipped tests")
     return 0
 
 

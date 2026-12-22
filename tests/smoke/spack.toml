@@ -1,0 +1,14 @@
+# The runner has no Spack: spack_find fails with the server's own typed command_not_found
+# error, and an option-like spec is refused as invalid before any Spack lookup.
+
+[[call]]
+tool = "spack_find"
+arguments = { query = "zlib" }
+error = true
+expect = ["command_not_found", "No Spack in PATH"]
+
+[[call]]
+tool = "spack_find"
+arguments = { query = "--config-scope=user" }
+error = true
+expect = ["invalid_spec"]

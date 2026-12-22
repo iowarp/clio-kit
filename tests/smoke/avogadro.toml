@@ -1,0 +1,14 @@
+# avogadro2 is absent on a stock runner: the status reports it missing and opening the view fails with the server's own not_installed text.
+[env]
+CLIO_KIT_ARTIFACTS = "{work}"
+
+[[call]]
+tool = "avogadro_status"
+arguments = {}
+expect = ["no avogadro2 found on this machine"]
+
+[[call]]
+tool = "open_in_avogadro"
+arguments = {}
+error = true
+expect = ["Avogadro 2 was not found", "[not_installed]"]

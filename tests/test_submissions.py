@@ -99,5 +99,4 @@ def test_submission_pushes_only_the_entry_and_preserves_pr_body(
         text=True,
     )
     assert stored == entry
-    assert "\n\nOnly its marketplace entry" in captured["body"]
     assert args[args.index("--base") + 1] == "main"

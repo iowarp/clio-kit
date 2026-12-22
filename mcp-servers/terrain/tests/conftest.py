@@ -25,15 +25,6 @@ def dem_csv(tmp_path: Path) -> Path:
 
 
 @pytest.fixture
-def dem_npz(tmp_path: Path) -> Path:
-    """A small DEM stored under the 'dem' key in an NPZ archive."""
-    grid = np.arange(16, dtype=float).reshape(4, 4)
-    path = tmp_path / "dem.npz"
-    np.savez(path, dem=grid)
-    return path
-
-
-@pytest.fixture
 def points_csv(tmp_path: Path) -> Path:
     """A small x,y,z point cloud with a header, spanning a 4x4 footprint."""
     lines = ["x,y,z"]

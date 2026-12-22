@@ -31,6 +31,7 @@
 <!-- mcp-name: io.github.iowarp/scientific-catalog-mcp -->
 <!-- mcp-name: io.github.iowarp/seismology-mcp -->
 <!-- mcp-name: io.github.iowarp/slicer-mcp -->
+<!-- mcp-name: io.github.iowarp/slicer3d-mcp -->
 <!-- mcp-name: io.github.iowarp/slurm-mcp -->
 <!-- mcp-name: io.github.iowarp/spack-mcp -->
 <!-- mcp-name: io.github.iowarp/spice-mcp -->
@@ -44,8 +45,7 @@
 [![PyPI version](https://img.shields.io/pypi/v/clio-kit.svg)](https://pypi.org/project/clio-kit/)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
 [![FastMCP](https://img.shields.io/badge/FastMCP-4.0-purple)](https://github.com/jlowin/fastmcp)
-[![CI](https://github.com/iowarp/clio-kit/actions/workflows/quality_control.yml/badge.svg)](https://github.com/iowarp/clio-kit/actions/workflows/quality_control.yml)
-[![Coverage](https://codecov.io/gh/iowarp/clio-kit/branch/main/graph/badge.svg)](https://codecov.io/gh/iowarp/clio-kit)
+[![CI](https://github.com/iowarp/clio-kit/actions/workflows/ci.yml/badge.svg)](https://github.com/iowarp/clio-kit/actions/workflows/ci.yml)
 
 [![MCP Servers](https://img.shields.io/badge/MCP%20Servers-22-green)](https://github.com/iowarp/clio-kit/tree/main/mcp-servers)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
@@ -170,9 +170,9 @@ Requires Node.js 22.20.0+. From your working project:
 
 ```bash
 # All skills
-npx skills@1.5.25 add /path/to/clio-kit --skill '*' --agent codex --copy
+npx skills@1.10.1 add /path/to/clio-kit --skill '*' --agent codex --copy
 # Individual skill
-npx skills@1.5.25 add /path/to/clio-kit --skill dataset-explore --agent codex --copy
+npx skills@1.10.1 add /path/to/clio-kit --skill dataset-explore --agent codex --copy
 ```
 
 Replace `codex` with `claude-code` or `antigravity`. MCP servers require separate configuration.
@@ -187,7 +187,7 @@ uv tool install --force --reinstall --editable .
 # If uv's executable directory is not on PATH:
 uv tool update-shell
 
-# List all 39 available MCP servers
+# List all 40 available MCP servers
 clio-kit mcp-servers
 
 # Run an individual server
@@ -233,6 +233,7 @@ These are broad workflow plugins. Each combines its MCP servers and skills.
 | `clio-analysis` | Analyze results, create figures and open live 3D views | pandas, plot, paraview |
 | `clio-geoscience` | Work with maps, a 3D globe, terrain, geoprocessing and OGC services, waveforms, ocean data and models, model grids, and NASA Earthdata | geo, geoservices, geoprocess, terrain, seismology, ocean, weather, grids, copernicus, earthdata |
 | `clio-fabrication` | Slice a model for a 3D printer and check its layers | slicer |
+| `clio-imaging` | Open an image volume in 3D Slicer and segment it by hand and by script | slicer3d |
 | `clio-electronics` | Simulate a circuit and plot its waveforms | spice |
 | `clio-home` | Read your home's sensors, control devices and write automations | home-assistant |
 | `clio-chemistry` | Find a compound, build structures, compute energies, spectra and adsorption | pubchem, decimer, ase, avogadro, fdmnes, graspa |
@@ -488,7 +489,7 @@ distinct `not_installed` semantic, while real Spack failures remain errors.
 | **`node-hardware`** | 2.3.4 | System | System hardware information | `clio-kit mcp-server node-hardware` |
 | **`pandas`** | 2.4.2 | Data Analysis | CSV data loading and filtering | `clio-kit mcp-server pandas` |
 | **`parallel-sort`** | 2.3.4 | Computing | Large file sorting | `clio-kit mcp-server parallel-sort` |
-| **`paraview`** | 3.3.12 | Visualization | Live 3D views of scientific data, here or over SSH | `clio-kit mcp-server paraview` |
+| **`paraview`** | 3.3.21 | Visualization | Live 3D views of scientific data, here or over SSH | `clio-kit mcp-server paraview` |
 | **`parquet`** | 2.3.2 | Data I/O | Read Parquet file columns | `clio-kit mcp-server parquet` |
 | **`pdf`** | 1.0.0 | Research | Read papers in an interactive PDF viewer (runs the MCP Apps PDF server 2.0.4) | `clio-kit mcp-server pdf` |
 | **`plot`** | 2.2.9 | Visualization | Generate plots from CSV data | `clio-kit mcp-server plot` |
@@ -500,6 +501,7 @@ distinct `not_installed` semantic, while real Spack failures remain errors.
 | **`seismology`** | 2.3.5 | Seismology | Analyze SAC waveforms and archives | `clio-kit mcp-server seismology` |
 | **`scientific-catalog`** | 1.1.7 | Discovery | Operator-owned scientific dataset discovery | `clio-kit mcp-server scientific-catalog` |
 | **`slicer`** | 1.0.0 | 3D Printing | Slice models with the installed PrusaSlicer or OrcaSlicer and view toolpaths layer by layer | `clio-kit mcp-server slicer` |
+| **`slicer3d`** | 1.0.0 | Imaging | 3D Slicer segmentation on a shared scene: a live view for a person, scripts for the agent | `clio-kit mcp-server slicer3d` |
 | **`slurm`** | 3.1.2 | HPC | Job submission and management | `clio-kit mcp-server slurm` |
 | **`spack`** | 3.0.1 | Package Management | Structured package discovery and location, plus relay-backed HPC site preparation and research | `clio-kit mcp-server spack` |
 | **`spice`** | 1.0.0 | Electronics | Simulate circuits with ngspice or LTspice and plot waveforms (runs ltspice-mcp 0.8.0) | `clio-kit mcp-server spice` |

@@ -57,9 +57,33 @@ schema-version = 1
 # with no index yet, an empty file or folder, a BP4 index with no step), and never
 # asks a stream reader that found no step for data, which ended ParaView 5.13.
 # 3.3.12 says a viewer count of 0 is read live, so the agent reads it again.
+# 3.3.13 draws a view at any panel width: a page's picture takes turns with
+# views following growing sources, and a picture of the wrong shape is redrawn.
+# 3.3.14 fits a camera nobody placed to the page's own shape, so a narrow panel
+# shows the whole dataset; a camera the person or the agent placed stays.
+# 3.3.15 joins a pvserver again when the path to it drops (a relay forward
+# rebuilt) instead of stopping its views, and ends them once it refuses.
+# 3.3.16 keeps the last picture under a rejoin with no "Connection closed" over it,
+# and an ended view tells the person its reason in plain words.
+# 3.3.17 shows only the banner and the kept picture while a view's path is down,
+# never the host's error page, and an ended view reloaded keeps its last picture.
+# 3.3.18 opens, reopens and rejoins a growing source on its latest step with no
+# catch-up through old steps, and keeps the picture where the live one was.
+# 3.3.19 lays a view's banner out as one bar at every width and in every language,
+# its button beside the words, and a kept picture sits below the bar, not under it.
+# 3.3.20 reports every terminal open failure to the host as stopped in the
+# view's own words so header, banner and model context tell one story.
+# 3.3.21 keeps ParaView's remote render threshold for growing sources on a
+# joined pvserver, measures represented geometry (not full 3D volumes behind
+# an Outline), places initial Slice filters at the data centre, and keeps the
+# last frame with plain localized wording when a run ends.
 # slicer 1.0.0 is a new server: it slices STL, 3MF and STEP models with the
 # PrusaSlicer or OrcaSlicer already installed (never downloaded) and shows the
 # toolpaths layer by layer in an MCP Apps view (ui://slicer/layers).
+# slicer3d 1.0.0 is a new server: it runs 3D Slicer's core (trame-slicer) with no
+# window, shows its segmentation page in an MCP Apps view (ui://slicer3d/view),
+# and gives the agent scripts on the same scene a person paints in. The core is
+# installed into its own environment on first use, never with the server.
 # 2.12.7: every Python server relocks opentelemetry-api 1.45.2 (CVE-2026-126360);
 # adios and paraview also relock with adios2 >= 2.13.0.1001 so macOS installs
 # from wheels, and hdf5 keeps metrics under a granted cache directory. 2.12.6 was
@@ -72,8 +96,10 @@ schema-version = 1
 # 2.14.0: pandas, parallel-sort, web, geo, hdf5, jarvis, plot and ndp take patch
 # releases for safer file, host and code handling (#391-#393, #437-#444, #450);
 # servers whose HTTP transport now binds 127.0.0.1 (#439) take one too.
+# 2.15.0: hdf5 2.3.3 applies --data-dir to the config it already built, and
+# slurm 3.1.3 lists the queues that hold a pending job array.
 [mcp-registry-release]
-publish = ["adios", "arxiv", "ase", "avogadro", "chronolog", "compression", "copernicus", "darshan", "decimer", "earthdata", "fdmnes", "geo", "geoprocess", "geoservices", "graspa", "grids", "hdf5", "home-assistant", "jarvis", "lmod", "ndp", "node-hardware", "ocean", "pandas", "parallel-sort", "paraview", "parquet", "pdf", "plot", "pubchem", "scientific-catalog", "seismology", "slicer", "slurm", "spack", "spice", "terrain", "weather", "web"]
+publish = ["adios", "arxiv", "ase", "avogadro", "chronolog", "compression", "copernicus", "darshan", "decimer", "earthdata", "fdmnes", "geo", "geoprocess", "geoservices", "graspa", "grids", "hdf5", "home-assistant", "jarvis", "lmod", "ndp", "node-hardware", "ocean", "pandas", "parallel-sort", "paraview", "parquet", "pdf", "plot", "pubchem", "scientific-catalog", "seismology", "slicer", "slicer3d", "slurm", "spack", "spice", "terrain", "weather", "web"]
 
 # Generated website metadata must not depend on the wall clock. Advance this
 # date intentionally whenever current contract metadata is regenerated.
@@ -126,6 +152,11 @@ servers = ["copernicus", "earthdata", "geo", "geoprocess", "geoservices", "grids
 version = "1.0.0"
 description = "Slice a 3D model for a printer and check it layer by layer before printing."
 servers = ["slicer"]
+
+[bundles.clio-imaging]
+version = "1.0.0"
+description = "Open a CT or other image volume in 3D Slicer and segment it, by hand and by script on one scene."
+servers = ["slicer3d"]
 
 [bundles.clio-electronics]
 version = "1.0.0"
@@ -180,7 +211,7 @@ geoprocess = "1.0.0"
 geoservices = "1.1.0"
 graspa = "1.0.0"
 grids = "1.0.0"
-hdf5 = "2.3.2"
+hdf5 = "2.3.3"
 home-assistant = "1.0.0"
 jarvis = "3.7.8"
 lmod = "3.0.5"
@@ -189,7 +220,7 @@ node-hardware = "2.3.4"
 ocean = "1.0.0"
 pandas = "2.4.2"
 parallel-sort = "2.3.4"
-paraview = "3.3.12"
+paraview = "3.3.21"
 parquet = "2.3.2"
 pdf = "1.0.0"
 plot = "2.2.9"
@@ -197,7 +228,8 @@ pubchem = "1.0.0"
 scientific-catalog = "1.1.7"
 seismology = "2.3.5"
 slicer = "1.0.0"
-slurm = "3.1.2"
+slicer3d = "1.0.0"
+slurm = "3.1.3"
 spack = "3.0.1"
 spice = "1.0.0"
 terrain = "2.3.1"
@@ -233,6 +265,7 @@ paraview = "🧊"
 scientific-catalog = "🗃️"
 seismology = "〰️"
 slicer = "🖨️"
+slicer3d = "🩻"
 spack = "🛠️"
 terrain = "⛰️"
 web = "🌐"
@@ -279,6 +312,9 @@ note = "Needs ParaView 5.13 or later (pvpython) on this machine or on the SSH ho
 [prerequisites.slicer]
 executable-environment = ["SLICER_BIN"]
 note = "Needs PrusaSlicer or OrcaSlicer installed on this machine (on PATH, or SLICER_BIN naming it); it never downloads a slicer."
+
+[prerequisites.slicer3d]
+note = "The first open_view installs 3D Slicer's core (about 1 GB of wheels) into its own environment, on Linux x86_64, Windows x86_64 or macOS arm64. Linux also needs the system's EGL library (libEGL.so.1, package libegl1). A handshake alone is insufficient."
 
 [prerequisites.pdf]
 note = "Needs Node.js 20 or newer (node and npm) on this machine; the first start installs the locked server with npm."

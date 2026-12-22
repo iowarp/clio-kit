@@ -6,7 +6,7 @@
   },
   "metadata": {
     "description": "CLIO Kit - A meta-marketplace for scientific MCP servers, skills, plugins, agents, and community contributions",
-    "version": "2.14.0"
+    "version": "2.15.0"
   },
   "plugins": [
     {
@@ -273,7 +273,7 @@
       "name": "clio-hdf5",
       "source": "./plugins/clio-hdf5",
       "description": "Open HDF5 files, browse groups, inspect datasets and attributes, and read or summarize data in chunks.",
-      "version": "2.3.2",
+      "version": "2.3.3",
       "category": "scientific",
       "keywords": [
         "scientific-computing",
@@ -411,7 +411,7 @@
       "name": "clio-paraview",
       "source": "./plugins/clio-paraview",
       "description": "See and measure 3D scientific data in ParaView, on this machine or over SSH, in a live view.",
-      "version": "3.3.12",
+      "version": "3.3.21",
       "category": "scientific",
       "keywords": [
         "scientific-visualization",
@@ -534,10 +534,27 @@
       "repository": "https://github.com/iowarp/clio-kit"
     },
     {
+      "name": "clio-slicer3d",
+      "source": "./plugins/clio-slicer3d",
+      "description": "Segment CT and other volumes in 3D Slicer in a live view, with the agent working on the same scene.",
+      "version": "1.0.0",
+      "category": "scientific",
+      "keywords": [
+        "3d-slicer",
+        "segmentation",
+        "ct",
+        "medical-imaging",
+        "trame",
+        "mcp-apps"
+      ],
+      "license": "BSD-3-Clause",
+      "repository": "https://github.com/iowarp/clio-kit"
+    },
+    {
       "name": "clio-slurm",
       "source": "./plugins/clio-slurm",
       "description": "Submit, list, inspect and cancel Slurm jobs, and describe the cluster.",
-      "version": "3.1.2",
+      "version": "3.1.3",
       "category": "scientific",
       "keywords": [
         "hpc",
@@ -875,6 +892,23 @@
         "orcaslicer",
         "prusaslicer",
         "slicer"
+      ],
+      "license": "BSD-3-Clause",
+      "repository": "https://github.com/iowarp/clio-kit"
+    },
+    {
+      "name": "clio-imaging",
+      "source": "./plugins/clio-imaging",
+      "description": "Open a CT or other image volume in 3D Slicer and segment it, by hand and by script on one scene.",
+      "version": "1.0.0",
+      "category": "workflow",
+      "keywords": [
+        "3d-slicer",
+        "ct",
+        "mcp-apps",
+        "medical-imaging",
+        "segmentation",
+        "trame"
       ],
       "license": "BSD-3-Clause",
       "repository": "https://github.com/iowarp/clio-kit"

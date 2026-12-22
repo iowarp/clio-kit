@@ -1,0 +1,85 @@
+name: slicer3d acceptance
+
+# The slicer3d server against a real engine and a browser: scenarios XQ1 to XQ12
+# of mcp-servers/slicer3d/acceptance/run.py, with the engine installed as on a
+# clean machine. Linux must pass. Windows and macOS run the same set and report
+# without failing the workflow until they have been qualified.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "mcp-servers/slicer3d/**"
+      - ".github/workflows/slicer3d-acceptance.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: slicer3d-acceptance-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  acceptance:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ matrix.os != 'ubuntu-latest' }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15]
+    defaults:
+      run:
+        working-directory: mcp-servers/slicer3d
+        shell: bash
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+      - uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+      - name: Install the renderer library (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1-mesa-dri
+      # The runner has no GPU, and Windows' own OpenGL 1.1 is too old for VTK, so
+      # Mesa's desktop OpenGL driver (llvmpipe) is installed as the system's.
+      - name: Install the renderer library (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MESA: "26.3.2"
+          MESA_SHA256: c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "mesa.7z"
+          $folder = Join-Path $env:RUNNER_TEMP "mesa"
+          Invoke-WebRequest -OutFile $archive "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA/mesa3d-$env:MESA-release-msvc.7z"
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:MESA_SHA256) { throw "mesa archive checksum mismatch" }
+          7z x -y "-o$folder" $archive | Out-Null
+          & cmd /c "`"$folder\systemwidedeploy.cmd`" 1"
+          if (-not (Test-Path "$env:windir\System32\mesadrv.dll")) { throw "Mesa's OpenGL driver was not installed" }
+      - name: Install the server and the browser
+        run: |
+          uv sync --frozen
+          npm install --no-save --prefix acceptance playwright@1
+          (cd acceptance && npx playwright install --with-deps chromium)
+      - name: Unit tests
+        run: uv run --frozen pytest tests -q
+      - name: Acceptance XQ1 to XQ12
+        env:
+          PLAYWRIGHT_ROOT: ${{ github.workspace }}/mcp-servers/slicer3d/acceptance
+        run: uv run --frozen python acceptance/run.py --out "$RUNNER_TEMP/slicer3d-acceptance" --size 256 --fresh
+      - name: Engine tests (on the engine the acceptance installed)
+        env:
+          CLIO_KIT_CACHE_DIR: ${{ runner.temp }}/slicer3d-acceptance/cache
+        run: uv run --frozen pytest tests -q -m engine
+      - name: Keep the report and screenshots
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: slicer3d-acceptance-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/slicer3d-acceptance/report.json
+            ${{ runner.temp }}/slicer3d-acceptance/*.png
+            ${{ runner.temp }}/slicer3d-acceptance/state/run/**/engine.err
+          if-no-files-found: warn

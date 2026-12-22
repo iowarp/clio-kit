@@ -231,6 +231,13 @@
         "slicer"
       ]
     },
+    "clio-slicer3d": {
+      "command": "clio-kit",
+      "args": [
+        "mcp-server",
+        "slicer3d"
+      ]
+    },
     "clio-slurm": {
       "command": "clio-kit",
       "args": [

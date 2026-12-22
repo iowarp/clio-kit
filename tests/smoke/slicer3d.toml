@@ -1,0 +1,12 @@
+# A stock runner has no engine, and open_view's first call on a machine makes the
+# engine's environment (about a gigabyte). A slice image is refused before any engine
+# is asked, so this checks the server's own typed answer and builds nothing.
+[env]
+CLIO_KIT_CACHE_DIR = "{work}/cache"
+SLICER3D_STATE_DIR = "{work}/state"
+
+[[call]]
+tool = "open_view"
+arguments = { path = "{work}/slice_0001.png" }
+error = true
+expect = ["3D Slicer's core reads volumes as NRRD", "[slice_images_not_read]"]

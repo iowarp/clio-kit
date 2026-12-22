@@ -2,6 +2,139 @@
 
 All notable user-facing changes to CLIO Kit are documented here, newest first.
 
+## 2.15.0 - 2026-12-20
+
+A new slicer3d server lets a person and an agent segment one image volume
+together in 3D Slicer: the person paints in a live view inside the chat while
+the agent scripts the same scene. paraview's live views keep drawing through
+narrow panels, dropped links and rejoins, and say plainly why a run ended. hdf5
+and slurm take fixes for a flag that was ignored and a queue that failed to
+list.
+
+- **slicer3d 1.0.0, 3D Slicer segmentation on a shared scene**: the server runs
+  3D Slicer's core (trame-slicer) with no window and shows its segmentation page
+  in an MCP Apps view (`ui://slicer3d/view`). The agent's scripts act on the scene
+  the person paints in. The core is installed into its own environment on first
+  use, never with the server, and an engine can be named by its endpoint record
+  so a later call reaches it after a restart or a moved forward. On a machine
+  with no GPU the engine renders with Mesa: llvmpipe on Linux, and on Windows
+  the Mesa OpenGL driver described in the server's README. macOS is not yet
+  verified (#454).
+- **slurm lists queues that hold a pending array**: squeue prints an array's
+  waiting tasks as one row such as `12345_[1-10%2]`. `slurm_list` and the
+  cluster queue view refused that id and failed the whole call; they now report
+  it. Describe and cancel still take a single job id.
+- **hdf5 `--data-dir` takes effect**: the flag was read after the configuration
+  was built, so the server scanned the default directory instead. It now
+  overrides `HDF5_MCP_DATA_DIR`.
+- **paraview 3.3.21, honest slice rendering, midspan slice origin and run-ended views**:
+  `_deliver_for` no longer forces `RemoteRenderThreshold = 0.0` for growing
+  sources on a joined pvserver, and `geometry_mb()` measures each visible
+  object's represented geometry rather than counting the full 3D dataset behind
+  an `Outline`. Descriptor `Slice` views now set `SliceType.Origin` to the
+  data's centre instead of leaving it at `[0, 0, 0]`. In `view.html`, clearing
+  `serviceUrl` after a run finishes keeps the last frame and reports plainly
+  that the run ended (localized in `en`, `es`, `ja`, `el`), while a run waiting
+  for its service stays in `waiting` instead of reporting a host failure.
+- **paraview 3.3.20, terminal open failures report to the host as stopped**:
+  when the view could not open for good (no ParaView service from the host, an
+  unparseable service URL, a tool error from `open_view`, or a failed
+  `ui/initialize`), it only showed the reason in its own banner and never sent
+  `ui/update-model-context`, leaving the host header on Drawing and the model
+  context without the failure reason. Every terminal open failure now stops any
+  pending load or retry, hides the frame, and reports `link_state: "stopped"`
+  with `drawn: false` and the same English words (preserving the app's own
+  error text when present) so the header, banner and model context agree.
+- **paraview 3.3.19, a view's banner is one bar at every width and in every
+  language**: while ParaView was rejoining, the "Stop reconnecting" button
+  hung below the banner and over the stage's top-left corner. The button was
+  an inline element after the words, so once the words filled the line it
+  wrapped onto a line of its own under them. The kept picture also lay under
+  the whole banner, and a host's snapshot draws pictures over boxes, so it
+  showed only the banner's top and the button seemed to hang over the
+  picture. The banner is now one flex bar: the words wrap beside the button,
+  which stays inside the bar on the right, and its own label wraps only in a
+  narrow pocket. A kept picture is cut below the bar and keeps its place, so
+  nothing overlaps it. A picture without a place (the front's copy, for a
+  view loaded again) is sized to its own fitted box rather than stretched
+  into the stage.
+- **paraview 3.3.18, a live view lands on the latest step at once and keeps
+  its picture in place**: a view opened, reopened or rejoined on a growing source
+  first replayed the run from step 1 at about 10 steps a second, so on a long
+  series the person watched old steps for minutes. The replay was a
+  presentation feature (show the run's history when a view first connects); it
+  filled no cache and nothing depended on it. It is removed: the view goes
+  straight to the latest step and follows from there, and earlier steps stay
+  reachable through the time controls. While ParaView was rejoining, the kept
+  picture sat lower than the live one, with a dark band at its side: the
+  banner pushed the stage down, and the copy held only ParaView's canvas, not
+  the page around it. The bridge now keeps a copy of the whole page, and while
+  a picture is kept the banner lies over it, so the picture stays where the
+  live one was.
+- **paraview 3.3.17, a view whose path is down shows only its banner and
+  picture**: while ParaView's node half was being started again, the page showed
+  the host's own error under the banner ("proxy error: Cannot connect to host
+  …"). The view reloaded its frame without checking first. The host answered
+  that reload with an error document, and the frame took it in, hidden only by
+  `visibility`. A host snapshot that reads into frames then painted that text
+  over the kept picture. The view now asks for ParaView's page before loading
+  it: a refused page stays out of the frame, and view_status tells the agent
+  the HTTP status in the app's own words. When a host's error carries no CORS,
+  the front says whether ParaView is back, and the frame loads only then. A
+  rejoin, a forward that dropped, a node half that was gone and a pvserver
+  that ended all leave the same banner over the kept picture. The front also
+  keeps each view's last picture, so an ended view that is loaded again shows
+  it under its reason instead of an empty stage.
+- **paraview 3.3.16, a rejoin keeps its picture and an end says why in plain
+  words**: while the banner read "Reconnecting… (try 1)", a large "Connection
+  closed" stood over the scene. When the view's status line appeared, it
+  shortened the stage, so the page that had lost its pvserver loaded one last
+  frame at the new size. It reported that frame as a new picture, and the view
+  dropped the last picture it kept, uncovering trame's own notice. A page whose
+  link or pvserver went now reports no more pictures and hides trame's notice,
+  and the view takes that page out of the stage behind the kept picture until
+  a rejoined page draws. An ended view showed the person the agent's guidance
+  (open_view, the serve's status, guesses at the cause). view_status now gives
+  a reason with its facts, and the page words it in the person's language
+  ("The pvserver at … has accepted no connection for 138 s, so it seems to
+  have ended."); the agent's full text still goes to the host.
+- **paraview 3.3.15, a view follows its pvserver, not the run beside it**: in
+  the Wing take, every ParaView tab read "Stopped — Reconnecting" while the
+  pvserver job still ran. Relay retired its idle fleet connection, which cut
+  the forward to the pvserver for a few seconds. The node half saw its
+  pvserver connection close and told the page, which stopped the view for
+  good, so the front never tried to join again. Now the page asks the front,
+  which joins the pvserver again with the same scenes and says each try. A
+  join that finds nothing at the address is tried again until the address has
+  refused for the start-stall time (120 s by default); one whose address takes
+  connections is tried for as long as it does. A changed or cleared connector
+  still ends the view at once. A join again no longer takes over the node half
+  that lost its pvserver while it shuts down, and a tool call made during a
+  join waits with progress every 2 s instead of in silence.
+- **paraview 3.3.14, a narrow view shows the whole dataset**: at 360 px a
+  square field was cut off on the right, while at 492 px it fit. ParaView fits
+  a camera for the view's width and height at the time of the fit; the fit was
+  made at a wide size and nothing fitted it again when a narrower page showed
+  the view, so the picture kept the wide fit's height and lost its sides.
+  Automatic fits are now made at the size of the page that shows the view, and
+  a page of another shape fits a camera nobody placed again, in both remote
+  and browser rendering. A camera the person turned or the agent placed stays
+  as it was.
+- **paraview 3.3.13, a view draws at any panel width**: in the Wing take, a
+  view on a live pvserver showed "Nothing drawn" in a 492 px panel and drew
+  only once widened. A page's picture waited until no view's follow asked for
+  a turn; with several views following growing sources over a slow link one
+  always did, so a page opened at a new size never got its picture. Pictures
+  now take turns with the follow, at most one background turn apart. A
+  picture the follow pushed at the view's old size no longer counts as shown
+  when its shape differs from the panel's, so the page asks again for one
+  drawn at its own size instead of keeping a letterboxed strip.
+- **Pillow ImageMath advisory reviewed**: Pillow has no fixed release for the
+  ImageMath divide of INT32_MIN by -1 (CVE-2026-137940, GHSA-rr9w-vmjp-9cg9).
+  No server and no package that brings Pillow in evaluates ImageMath
+  expressions, so the audits of the servers that lock Pillow list the advisory
+  as reviewed.
+
 ## 2.14.0 - 2026-12-08
 
 Agents can now watch a run as it happens and know what the person sees:
@@ -278,14 +411,6 @@ them. Each entry below names the setting that restores the old behaviour.
   destructive and idempotent hints and carries tags, and the server offers an
   `explore_dataset` prompt that opens a dataset, measures it and captures the
   view.
-- **Clio Coder support removed**: Clio Coder is archived. The
-  `clio-coder-skills` plugin and its 39 adapted skills are gone, so
-  `clio-kit skill install --bundle clio-coder` and
-  `claude plugin install clio-coder-skills@clio-kit` no longer resolve. The
-  catalogue no longer federates the `iowarp/clio-coder` marketplace, so its
-  upstream packages such as `scientific-debugging` and `materio` are no longer
-  indexed. Client guides and tutorials no longer cover Clio Coder.
-  Previously installed copies stay where they are; remove them by hand.
 
 ## 2.13.0 - 2026-11-19
 
@@ -430,8 +555,8 @@ version row. Its changes ship in 2.12.2.
 ## 2.12.0 - 2026-11-08
 
 Five servers gain tool behavior found by running them through a coding agent
-(Clio Coder) on planted scientific datasets. Every other server takes a patch
-release for the joserfc 1.7.7 and pyasn1 0.6.5 lock updates (#398).
+on planted scientific datasets. Every other server takes a patch release for the
+joserfc 1.7.7 and pyasn1 0.6.5 lock updates (#398).
 
 - **adios 2.3.0**: new `variable_stats` gives per-step min, max, mean and std
   with the index of each extreme in one call. `read_variable_at_step` reads
@@ -479,7 +604,7 @@ the selective-installation layout remain the ones published in 2.11.0.
 
 CLIO Kit now provides a meta-marketplace with 22 MCP servers, six workflow
 bundles, 60 portable Agent Skills (20 workflow skills, the dataset-report
-skill and 39 adapted Clio Coder skills), and two Claude Code agent definitions.
+skill and 39 adapted coding skills), and two Claude Code agent definitions.
 External authors can validate and submit plugin entries; indexed marketplace
 collections compile into a versioned catalogue with recorded provenance.
 Node/TypeScript and Go projects can use the locked local-project launcher.

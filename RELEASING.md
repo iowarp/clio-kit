@@ -1,21 +1,18 @@
 # Release procedure
 
-CLIO Kit publishes from version tags on `main`. The workflow validates every
-embedded server lock and the agentic-search lock, runs the root, JARVIS, SLURM,
-Spack, ChronoLog, and ADIOS release suites with zero skipped tests, builds every
-server package, tests an isolated installed root wheel, attests the root
-distributions, publishes to PyPI, and creates a verified immutable GitHub
-release. Pull requests and `main` commits build and validate release artifacts
-but do not publish advisory development packages to TestPyPI; only a qualifying
-production tag publishes package bytes.
+CLIO Kit publishes from version tags on `main`. The release workflow
+(`publish.yml`) first runs the whole of `ci.yml` with every server selected:
+locks, the pinned ruff, type checks, the kept unit tests with zero skips,
+every server package build, and every published server installed from the
+built wheel, started and called over MCP in both protocol eras. It then builds
+and attests the root distributions, publishes to PyPI, and creates a verified
+immutable GitHub release. Pull requests and branch pushes run `ci.yml` only;
+only a qualifying production tag publishes package bytes.
 
-The quality workflow treats MyPy and every supported Python test lane as
-required. Changes to the root lock, agentic-search lock, server-version map, or
-workflow infrastructure trigger the full applicable matrix. JARVIS, SLURM,
-Spack, agentic-search and the explicit release suites reject any skipped test.
-Legacy 2.x servers still run their complete existing suites as required jobs,
-but their pre-existing conditional skips are not claimed as release evidence;
-eliminating those skips is part of each server's future contract upgrade.
+On a pull request CI calls only the servers the change touches, and all of them
+when the launcher, the smoke harness or workflow infrastructure changes. Pushes
+to `develop` and `main` call every server. Public services are called once,
+without retries, so a failed call is a real failure.
 
 Before creating a tag, an administrator must verify immutable releases. This
 endpoint requires administration read access, which the Actions `GITHUB_TOKEN`

@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "clio-kit"
-version = "2.14.0"
+version = "2.15.0"
 description = "CLIO Kit - A meta-marketplace for scientific MCP servers, skills, plugins, agents, and community contributions"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -97,6 +97,12 @@ only-include = [
     "README.md",
     "pyproject.toml"
 ]
+
+[tool.ruff]
+# CI runs this one pinned ruff over the whole repository; servers keep their
+# own [tool.ruff] settings. Spack recipes rely on Spack's star import, the
+# website's demo scripts are static assets, and Markdown examples are prose.
+extend-exclude = ["spack-repo", "website/static", "*.md"]
 
 [tool.ruff.lint]
 # ruff 0.16 widened the implicit default rule set; keep the rules the

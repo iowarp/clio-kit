@@ -53,6 +53,7 @@ Use the user's stated work to select a bundle. Ask only if the work is unknown.
 | Geospatial, terrain, seismic data, a 3D globe, NASA Earthdata | `clio-geoscience` |
 | Circuit simulation (ngspice or LTspice installed) | `clio-electronics` |
 | Home Assistant (its address and a long-lived token) | `clio-home` |
+| Segmenting a CT or other image volume in 3D Slicer | `clio-imaging` |
 | Slicing a model for a 3D printer (PrusaSlicer or OrcaSlicer installed) | `clio-fabrication` |
 | Papers, a PDF viewer and dataset discovery | `clio-research` |
 
@@ -129,7 +130,7 @@ Alternatively, with Node.js 22.20.0 or newer, run this from your working project
 using the absolute path to this CLIO checkout as the source:
 
 ```bash
-npx skills@1.5.25 add /path/to/clio-kit --skill dataset-explore large-data-read storage-format --agent codex --copy
+npx skills@1.10.1 add /path/to/clio-kit --skill dataset-explore large-data-read storage-format --agent codex --copy
 ```
 
 Replace `codex` with `claude-code` or `antigravity` for those clients. This is

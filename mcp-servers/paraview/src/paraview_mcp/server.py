@@ -53,11 +53,6 @@ VIEW_STATE = [
     },
     {"key": "newer_steps", "description": "Steps newer than the shown one."},
     {"key": "rows", "description": "A table's rows, when its chart is shown."},
-    {
-        "key": "catching_up",
-        "description": "Whether a source opened late is playing from its first step "
-        "to the latest before following it.",
-    },
     {"key": "growing", "description": "Whether the source is still being written."},
     {
         "key": "selection",
@@ -77,7 +72,7 @@ VIEW_STATE = [
 
 mcp: FastMCP = FastMCP(
     "paraview",
-    version="3.3.12",  # keep equal to mcp-server-versions.toml and SERVER_VERSION
+    version="3.3.21",  # keep equal to mcp-server-versions.toml and SERVER_VERSION
     instructions=(
         "Open, look at and measure 3D scientific data in ParaView, on this machine "
         "or on another one over SSH, and show it to the person in a live view. "
@@ -113,6 +108,8 @@ _attachers: dict[str, Attacher] = {}
 _current = ""
 #: Which attacher each opened scene lives on.
 _scene_keys: dict[str, str] = {}
+#: The last picture each scene's view handed over (view_status), as a PNG data URL.
+_view_pictures: dict[str, str] = {}
 PVSERVER_ADDRESS = r"^[A-Za-z0-9.\-\[\]]+:\d{1,5}$"
 
 
@@ -610,11 +607,37 @@ def view_status(
             "returned it."
         ),
     ] = None,
+    page_status: Annotated[
+        int | None,
+        Field(
+            description="The HTTP status the host answered for ParaView's page when "
+            "it did not serve it, so the view left it out."
+        ),
+    ] = None,
+    picture: Annotated[
+        str | None,
+        Field(
+            description="The last picture the view showed (a PNG data URL), handed "
+            "over once when its link closed."
+        ),
+    ] = None,
+    shows_picture: Annotated[
+        bool,
+        Field(description="Whether the view already shows a picture."),
+    ] = False,
 ) -> ToolResult:
     """For the live view: whether the ParaView behind it still runs, and if it went,
     why. A view whose page cannot reach ParaView asks this, so it shows the reason
     instead of drawing nothing. A node half that went while its pvserver runs is
-    started again with its scenes; this says each try."""
+    started again with its scenes; this says each try. Its text is for the agent;
+    its reason (a kind and its facts) is what the view words for the person.
+
+    The last picture a view handed over is kept here for its scene and given back
+    while ParaView rejoins or once it went, so the view, loaded again then, still
+    shows what the scene last showed."""
+    held = scene or ""
+    if isinstance(picture, str) and picture.startswith("data:image/png;base64,"):
+        _view_pictures[held] = picture
     key = _scene_keys.get(scene or "", _current)
     if key in _attachers:
         status = _attachers[key].status(scene)
@@ -623,6 +646,23 @@ def view_status(
             "state": "closed",
             "text": "No ParaView node half is open.",
         }
+    if page_status:
+        status = dict(status)
+        status["text"] += (
+            f" The view's page from ParaView's node half did not load: the host "
+            f"answered HTTP {page_status} for it"
+            + (
+                ", though the node half answers here, so the host's path to it is down."
+                if status["state"] in ("running", "busy")
+                else "."
+            )
+        )
+    if (
+        status["state"] in ("relaunching", "lost")
+        and not shows_picture
+        and held in _view_pictures
+    ):
+        status = dict(status, picture=_view_pictures[held])
     return ToolResult(content=[_text(status["text"])], structured_content=status)
 
 
@@ -641,14 +681,17 @@ def _connector_moved(shown: str | None) -> dict[str, Any] | None:
     was = f"the pvserver at {shown}" if shown else "no pvserver"
     if now:
         change = f"now names the pvserver at {now}, not {was} this view showed"
+        reason = {"kind": "connector_moved", "pvserver": now}
     else:
         change = f"no longer names a pvserver (its value was cleared; it named {was})"
+        reason = {"kind": "connector_cleared"}
     return {
         "state": "lost",
         "code": "connector_changed",
         "text": f"The paraview connector {change}, so ParaView for this view was "
         "closed with that change and this view has ended. The scenes are saved: "
         "open_view on a running pvserver opens them again.",
+        "reason": reason,
     }
 
 
