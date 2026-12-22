@@ -28,7 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-14]
+        os: [ubuntu-latest, windows-latest, macos-15]
     defaults:
       run:
         working-directory: mcp-servers/slicer3d
@@ -42,6 +42,22 @@ jobs:
       - name: Install the renderer library (Linux)
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libgl1-mesa-dri
+      # The runner has no GPU, and Windows' own OpenGL 1.1 is too old for VTK, so
+      # Mesa's desktop OpenGL driver (llvmpipe) is installed as the system's.
+      - name: Install the renderer library (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          MESA: "26.3.2"
+          MESA_SHA256: c84f03ab5732298821e9d72c9d459f5301a1f1a98ce9a195f0e5fabfc8056d08
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP "mesa.7z"
+          $folder = Join-Path $env:RUNNER_TEMP "mesa"
+          Invoke-WebRequest -OutFile $archive "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA/mesa3d-$env:MESA-release-msvc.7z"
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $env:MESA_SHA256) { throw "mesa archive checksum mismatch" }
+          7z x -y "-o$folder" $archive | Out-Null
+          & cmd /c "`"$folder\systemwidedeploy.cmd`" 1"
+          if (-not (Test-Path "$env:windir\System32\mesadrv.dll")) { throw "Mesa's OpenGL driver was not installed" }
       - name: Install the server and the browser
         run: |
           uv sync --frozen
@@ -53,6 +69,10 @@ jobs:
         env:
           PLAYWRIGHT_ROOT: ${{ github.workspace }}/mcp-servers/slicer3d/acceptance
         run: uv run --frozen python acceptance/run.py --out "$RUNNER_TEMP/slicer3d-acceptance" --size 256 --fresh
+      - name: Engine tests (on the engine the acceptance installed)
+        env:
+          CLIO_KIT_CACHE_DIR: ${{ runner.temp }}/slicer3d-acceptance/cache
+        run: uv run --frozen pytest tests -q -m engine
       - name: Keep the report and screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

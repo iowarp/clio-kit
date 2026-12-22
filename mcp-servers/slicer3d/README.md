@@ -124,6 +124,12 @@ sudo apt install libegl1 libgl1-mesa-dri
 
 Without it `open_view` returns `no_renderer` and names the packages.
 
+On Windows the engine draws through the system's OpenGL driver. A machine with
+no GPU driver (a cloud VM or a CI runner) has only Windows' OpenGL 1.1, which is
+too old, and the engine stops while starting. Mesa's desktop OpenGL driver from
+[mesa-dist-win](https://github.com/pal1000/mesa-dist-win) fills that role:
+run `systemwidedeploy.cmd 1` from its release, as an administrator.
+
 ### Memory
 
 Segmenting a volume peaks at about 3.5 times its size in memory (3.4 was
