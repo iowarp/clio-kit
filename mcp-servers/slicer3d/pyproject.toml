@@ -46,8 +46,11 @@ pythonpath = ["src"]
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+# The engine tests run with -m engine where the engine is installed (the acceptance
+# workflow); a unit run selects the rest, so none of them is skipped.
+addopts = ["-m", "not engine"]
 markers = [
-    "engine: needs the engine's environment (about a gigabyte); skipped with a typed reason when it is absent",
+    "engine: needs the engine's environment (about a gigabyte); run with -m engine once it is installed",
 ]
 
 [tool.ruff]

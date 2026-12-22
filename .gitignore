@@ -4,6 +4,8 @@
 __pycache__/
 *.py[cod]
 *.py[!o]*
+# The line above also matches a server's .python-version, which CI builds it with.
+!.python-version
 *.class
 .Python
 venv/

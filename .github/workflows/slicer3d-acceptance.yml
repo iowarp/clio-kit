@@ -53,6 +53,10 @@ jobs:
         env:
           PLAYWRIGHT_ROOT: ${{ github.workspace }}/mcp-servers/slicer3d/acceptance
         run: uv run --frozen python acceptance/run.py --out "$RUNNER_TEMP/slicer3d-acceptance" --size 256 --fresh
+      - name: Engine tests (on the engine the acceptance installed)
+        env:
+          CLIO_KIT_CACHE_DIR: ${{ runner.temp }}/slicer3d-acceptance/cache
+        run: uv run --frozen pytest tests -q -m engine
       - name: Keep the report and screenshots
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
