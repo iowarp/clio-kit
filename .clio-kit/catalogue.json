@@ -266,7 +266,7 @@
       "name": "clio-hdf5",
       "source": "./plugins/clio-hdf5",
       "description": "Open HDF5 files, browse groups, inspect datasets and attributes, and read or summarize data in chunks.",
-      "version": "2.3.2",
+      "version": "2.3.3",
       "category": "scientific",
       "keywords": [
         "scientific-computing",
@@ -547,7 +547,7 @@
       "name": "clio-slurm",
       "source": "./plugins/clio-slurm",
       "description": "Submit, list, inspect and cancel Slurm jobs, and describe the cluster.",
-      "version": "3.1.2",
+      "version": "3.1.3",
       "category": "scientific",
       "keywords": [
         "hpc",

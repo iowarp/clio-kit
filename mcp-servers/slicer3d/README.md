@@ -115,6 +115,8 @@ Supported systems are Linux x86-64, Windows x64 and macOS on Apple silicon;
 slicer-core has no wheels for macOS on Intel or Linux on ARM, and the tool says
 so there.
 
+macOS: not yet verified, see #454.
+
 On Linux, drawing with no display uses the system's EGL (or OSMesa) library.
 Most desktops have it. A minimal server image may not:
 

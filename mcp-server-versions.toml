@@ -96,6 +96,8 @@ schema-version = 1
 # 2.14.0: pandas, parallel-sort, web, geo, hdf5, jarvis, plot and ndp take patch
 # releases for safer file, host and code handling (#391-#393, #437-#444, #450);
 # servers whose HTTP transport now binds 127.0.0.1 (#439) take one too.
+# 2.15.0: hdf5 2.3.3 applies --data-dir to the config it already built, and
+# slurm 3.1.3 lists the queues that hold a pending job array.
 [mcp-registry-release]
 publish = ["adios", "arxiv", "ase", "avogadro", "chronolog", "compression", "copernicus", "darshan", "decimer", "earthdata", "fdmnes", "geo", "geoprocess", "geoservices", "graspa", "grids", "hdf5", "home-assistant", "jarvis", "lmod", "ndp", "node-hardware", "ocean", "pandas", "parallel-sort", "paraview", "parquet", "pdf", "plot", "pubchem", "scientific-catalog", "seismology", "slicer", "slicer3d", "slurm", "spack", "spice", "terrain", "weather", "web"]
 
@@ -209,7 +211,7 @@ geoprocess = "1.0.0"
 geoservices = "1.1.0"
 graspa = "1.0.0"
 grids = "1.0.0"
-hdf5 = "2.3.2"
+hdf5 = "2.3.3"
 home-assistant = "1.0.0"
 jarvis = "3.7.8"
 lmod = "3.0.5"
@@ -227,7 +229,7 @@ scientific-catalog = "1.1.7"
 seismology = "2.3.5"
 slicer = "1.0.0"
 slicer3d = "1.0.0"
-slurm = "3.1.2"
+slurm = "3.1.3"
 spack = "3.0.1"
 spice = "1.0.0"
 terrain = "2.3.1"
