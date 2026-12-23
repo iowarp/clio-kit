@@ -11,11 +11,18 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Callable, Literal, Sequence
+from typing import Any, Literal, Sequence, cast
+
+try:
+    import tomllib
+except ImportError:
+    import tomli as tomllib  # type: ignore[import-not-found,no-redef]
 
 
 DEFAULT_REGISTRY_BASE_URL = "https://registry.modelcontextprotocol.io"
 MAX_DOCUMENT_BYTES = 2 * 1024 * 1024
+SERVER_VERSIONS_FILE = "mcp-server-versions.toml"
+STABLE_VERSION_PATTERN = re.compile(r"[1-9][0-9]*\.[0-9]+\.[0-9]+")
 SHARED_LAUNCHER_REGISTRY_TYPE = "pypi"
 SHARED_LAUNCHER_IDENTIFIER = "clio-kit"
 STABLE_RELEASE_VERSION_PATTERN = re.compile(
@@ -84,6 +91,54 @@ class RegistryInspectionResult:
     version: str
     registered_launcher_version: str | None = None
     expected_launcher_version: str | None = None
+
+
+def read_server_versions(repo_root: Path) -> dict[str, str]:
+    """Read the independent MCP Registry contract versions."""
+    versions_path = repo_root / SERVER_VERSIONS_FILE
+    with open(versions_path, "rb") as handle:
+        data = tomllib.load(handle)
+    if data.get("schema-version") != 1:
+        raise ValueError(f"{versions_path} must use schema-version = 1")
+    raw_versions = data.get("servers")
+    if not isinstance(raw_versions, dict) or not raw_versions:
+        raise ValueError(f"{versions_path} must define a nonempty [servers] table")
+    versions: dict[str, str] = {}
+    for raw_name, raw_version in raw_versions.items():
+        if not isinstance(raw_name, str) or not raw_name:
+            raise ValueError(f"{versions_path} contains an invalid server name")
+        if (
+            not isinstance(raw_version, str)
+            or STABLE_VERSION_PATTERN.fullmatch(raw_version) is None
+        ):
+            raise ValueError(
+                f"{versions_path} has an invalid stable version for {raw_name!r}"
+            )
+        versions[raw_name] = raw_version
+    if list(versions) != sorted(versions):
+        raise ValueError(f"{versions_path} server inventory must be sorted")
+    return versions
+
+
+def read_registry_publish_servers(repo_root: Path) -> tuple[str, ...]:
+    """Read the sorted catalog of servers managed in the official MCP Registry."""
+    versions_path = repo_root / SERVER_VERSIONS_FILE
+    with open(versions_path, "rb") as handle:
+        data = tomllib.load(handle)
+    release = data.get("mcp-registry-release")
+    raw_servers = release.get("publish") if isinstance(release, dict) else None
+    if not isinstance(raw_servers, list):
+        raise ValueError(
+            f"{versions_path} must define mcp-registry-release.publish as a list"
+        )
+    if not all(isinstance(server, str) and server for server in raw_servers):
+        raise ValueError(f"{versions_path} has an invalid publish server")
+    servers = tuple(cast(str, server) for server in raw_servers)
+    if len(set(servers)) != len(servers):
+        raise ValueError(f"{versions_path} has duplicate publish servers")
+    if servers != tuple(sorted(servers)):
+        raise ValueError(f"{versions_path} publish inventory must be sorted")
+    return servers
 
 
 def _load_json_object(path: Path) -> dict[str, Any]:
@@ -218,61 +273,50 @@ def _parse_stable_release_version(value: Any) -> tuple[int, int, int] | None:
     return (int(match.group(1)), int(match.group(2)), int(match.group(3)))
 
 
+def _is_shared_launcher(package: Any) -> bool:
+    return (
+        isinstance(package, dict)
+        and package.get("registryType") == SHARED_LAUNCHER_REGISTRY_TYPE
+        and package.get("identifier") == SHARED_LAUNCHER_IDENTIFIER
+        and package.get("registryBaseUrl", "") == ""
+    )
+
+
 def _prior_launcher_version_pair(
     expected: dict[str, Any],
     registered: dict[str, Any],
 ) -> tuple[str, str] | None:
-    """Return (registered, expected) launcher versions if ONLY the shared wheel advanced.
-
-    When clio-kit cuts a new wheel release without bumping an unchanged server's
-    contract version, local server.json advances the shared `clio-kit` PyPI
-    package version while the immutable registry entry retains the earlier
-    stable `clio-kit` release that published that server version. Any other
-    field change, non-clio-kit package version change, or newer/non-stable
-    registered version is a true mismatch and returns None.
-    """
+    """Return (registered, expected) launcher versions if ONLY the shared wheel advanced."""
     if set(expected) != set(registered):
         return None
-    for key in expected:
-        if key != "packages" and expected[key] != registered[key]:
-            return None
-
-    expected_packages = expected.get("packages")
-    registered_packages = registered.get("packages")
+    if any(expected[k] != registered[k] for k in expected if k != "packages"):
+        return None
+    exp_pkgs, reg_pkgs = expected.get("packages"), registered.get("packages")
     if (
-        not isinstance(expected_packages, list)
-        or not isinstance(registered_packages, list)
-        or len(expected_packages) != len(registered_packages)
+        not isinstance(exp_pkgs, list)
+        or not isinstance(reg_pkgs, list)
+        or len(exp_pkgs) != len(reg_pkgs)
     ):
         return None
-
     found_pair: tuple[str, str] | None = None
-    for exp_pkg, reg_pkg in zip(expected_packages, registered_packages):
-        if not isinstance(exp_pkg, dict) or not isinstance(reg_pkg, dict):
-            return None
+    for exp_pkg, reg_pkg in zip(exp_pkgs, reg_pkgs):
         if exp_pkg == reg_pkg:
             continue
-        if set(exp_pkg) != set(reg_pkg):
-            return None
         if (
-            exp_pkg.get("registryType") != SHARED_LAUNCHER_REGISTRY_TYPE
-            or reg_pkg.get("registryType") != SHARED_LAUNCHER_REGISTRY_TYPE
-            or exp_pkg.get("identifier") != SHARED_LAUNCHER_IDENTIFIER
-            or reg_pkg.get("identifier") != SHARED_LAUNCHER_IDENTIFIER
-            or exp_pkg.get("registryBaseUrl", "") != ""
-            or reg_pkg.get("registryBaseUrl", "") != ""
+            not _is_shared_launcher(exp_pkg)
+            or not _is_shared_launcher(reg_pkg)
+            or set(exp_pkg) != set(reg_pkg)
+            or any(exp_pkg[k] != reg_pkg[k] for k in exp_pkg if k != "version")
         ):
             return None
-        for key in exp_pkg:
-            if key != "version" and exp_pkg[key] != reg_pkg[key]:
-                return None
-        reg_version = reg_pkg.get("version")
-        exp_version = exp_pkg.get("version")
-        parsed_reg = _parse_stable_release_version(reg_version)
-        parsed_exp = _parse_stable_release_version(exp_version)
-        if parsed_reg is None or parsed_exp is None or not (parsed_reg < parsed_exp):
+        reg_v, exp_v = reg_pkg.get("version"), exp_pkg.get("version")
+        p_reg, p_exp = (
+            _parse_stable_release_version(reg_v),
+            _parse_stable_release_version(exp_v),
+        )
+        if p_reg is None or p_exp is None or not (p_reg < p_exp):
             return None
-        pair = (str(reg_version), str(exp_version))
+        pair = (str(reg_v), str(exp_v))
         if found_pair is not None and found_pair != pair:
             return None
         found_pair = pair
@@ -280,36 +324,24 @@ def _prior_launcher_version_pair(
 
 
 def _launcher_version_from_manifest(manifest: dict[str, Any]) -> str | None:
-    """Return the shared clio-kit PyPI package version when present."""
     packages = manifest.get("packages")
-    if not isinstance(packages, list):
-        return None
-    for package in packages:
-        if (
-            isinstance(package, dict)
-            and package.get("registryType") == SHARED_LAUNCHER_REGISTRY_TYPE
-            and package.get("identifier") == SHARED_LAUNCHER_IDENTIFIER
-            and package.get("registryBaseUrl", "") == ""
-            and isinstance(package.get("version"), str)
-        ):
-            return package["version"]
+    if isinstance(packages, list):
+        for pkg in packages:
+            if _is_shared_launcher(pkg) and isinstance(pkg.get("version"), str):
+                return cast(str, pkg["version"])
     return None
 
 
 def _without_package_versions(manifest: dict[str, Any]) -> dict[str, Any]:
-    """Copy manifest without package version fields to isolate non-coordinate drift."""
     masked = dict(manifest)
     packages = manifest.get("packages")
     if isinstance(packages, list):
-        masked_packages: list[Any] = []
-        for package in packages:
-            if isinstance(package, dict):
-                pkg_copy = dict(package)
-                pkg_copy.pop("version", None)
-                masked_packages.append(pkg_copy)
-            else:
-                masked_packages.append(package)
-        masked["packages"] = masked_packages
+        masked["packages"] = [
+            {k: v for k, v in pkg.items() if k != "version"}
+            if isinstance(pkg, dict)
+            else pkg
+            for pkg in packages
+        ]
     return masked
 
 
@@ -343,21 +375,19 @@ def inspect_registry_version(
     *,
     registry_base_url: str = DEFAULT_REGISTRY_BASE_URL,
     timeout: float = 20.0,
+    attempts: int = 1,
+    retry_delay: float = 0.0,
     allow_prior_launcher_version: bool = False,
 ) -> RegistryInspectionResult:
     """Classify one manifest against the live MCP Registry.
 
-    Returns:
-      - status="missing" when the registry responds with HTTP 404.
-      - status="exact" when the active registered entry matches server.json exactly.
-      - status="already_published" (only when allow_prior_launcher_version=True)
-        when the active registered entry matches every field except an earlier
-        stable `clio-kit` PyPI launcher version.
-
-    Raises:
-      - RegistryMismatchError / RegistryInactiveError for true mismatches.
-      - RegistryTransportError for non-404 HTTP, network, or malformed responses.
+    Retries only transient non-404 transport errors. HTTP 404 returns
+    status="missing" immediately; immutable mismatches fail immediately.
     """
+    if attempts < 1 or retry_delay < 0 or timeout <= 0:
+        raise ValueError(
+            "attempts and timeout must be positive; retry-delay cannot be negative"
+        )
     local_manifest = _load_json_object(manifest_path)
     expected = _registry_manifest_projection(local_manifest)
     server_name = expected["name"]
@@ -369,15 +399,26 @@ def inspect_registry_version(
         f"{registry_base_url.rstrip('/')}/v0.1/servers/"
         f"{encoded_name}/versions/{encoded_version}"
     )
-    try:
-        response = _fetch_registry_document(url, timeout)
-    except RegistryNotFoundError:
-        return RegistryInspectionResult(
-            status="missing",
-            server_name=server_name,
-            version=version,
-            expected_launcher_version=expected_launcher,
-        )
+    response: dict[str, Any] | None = None
+    last_error: RegistryTransportError | None = None
+    for attempt in range(1, attempts + 1):
+        try:
+            response = _fetch_registry_document(url, timeout)
+            break
+        except RegistryNotFoundError:
+            return RegistryInspectionResult(
+                status="missing",
+                server_name=server_name,
+                version=version,
+                expected_launcher_version=expected_launcher,
+            )
+        except RegistryTransportError as exc:
+            last_error = exc
+            if attempt < attempts:
+                time.sleep(retry_delay)
+    if response is None:
+        assert last_error is not None
+        raise last_error
 
     registered = response.get("server")
     if not isinstance(registered, dict):
@@ -391,28 +432,20 @@ def inspect_registry_version(
 
     if actual_coordinates == expected_coordinates and registered == expected:
         status = "exact"
-    elif allow_prior_launcher_version:
-        pair = _prior_launcher_version_pair(expected, registered)
-        if pair is None:
-            masked_expected = _without_package_versions(expected)
-            masked_registered = _without_package_versions(registered)
-            if masked_expected != masked_registered:
-                raise RegistryMismatchError(
-                    "registered manifest differs from server.json: "
-                    + _first_difference(masked_expected, masked_registered)
-                )
-            if actual_coordinates != expected_coordinates:
-                raise RegistryMismatchError(
-                    "registered package coordinates differ from server.json: "
-                    f"expected {expected_coordinates!r}, got {actual_coordinates!r}"
-                )
-            raise RegistryMismatchError(
-                "registered manifest differs from server.json: "
-                + _first_difference(expected, registered)
-            )
+    elif allow_prior_launcher_version and (
+        pair := _prior_launcher_version_pair(expected, registered)
+    ):
         registered_launcher, expected_launcher = pair
         status = "already_published"
     else:
+        if allow_prior_launcher_version:
+            m_exp = _without_package_versions(expected)
+            m_reg = _without_package_versions(registered)
+            if m_exp != m_reg:
+                raise RegistryMismatchError(
+                    "registered manifest differs from server.json: "
+                    + _first_difference(m_exp, m_reg)
+                )
         if actual_coordinates != expected_coordinates:
             raise RegistryMismatchError(
                 "registered package coordinates differ from server.json: "
@@ -444,37 +477,11 @@ def verify_registry_version(
     *,
     registry_base_url: str = DEFAULT_REGISTRY_BASE_URL,
     timeout: float = 20.0,
-    allow_prior_launcher_version: bool = False,
-) -> RegistryInspectionResult:
-    """Require an active registered version matching the local manifest."""
-    result = inspect_registry_version(
-        manifest_path,
-        registry_base_url=registry_base_url,
-        timeout=timeout,
-        allow_prior_launcher_version=allow_prior_launcher_version,
-    )
-    if result.status == "missing":
-        raise RegistryNotFoundError(
-            f"registry version not found: {result.server_name}@{result.version}"
-        )
-    return result
-
-
-def verify_registry_version_with_retries(
-    manifest_path: Path,
-    *,
-    registry_base_url: str = DEFAULT_REGISTRY_BASE_URL,
-    timeout: float = 20.0,
     attempts: int = 1,
     retry_delay: float = 0.0,
     allow_prior_launcher_version: bool = False,
-    sleep_fn: Callable[[float], None] = time.sleep,
 ) -> RegistryInspectionResult:
-    """Verify a registered version, retrying only transient/propagation states.
-
-    Immutable content or package-coordinate mismatches fail immediately instead
-    of sleeping through repeated polls.
-    """
+    """Require an active registered version, retrying only transient/propagation states."""
     if attempts < 1 or retry_delay < 0 or timeout <= 0:
         raise ValueError(
             "attempts and timeout must be positive; retry-delay cannot be negative"
@@ -482,12 +489,17 @@ def verify_registry_version_with_retries(
     last_error: RegistryVerificationError | None = None
     for attempt in range(1, attempts + 1):
         try:
-            return verify_registry_version(
+            result = inspect_registry_version(
                 manifest_path,
                 registry_base_url=registry_base_url,
                 timeout=timeout,
                 allow_prior_launcher_version=allow_prior_launcher_version,
             )
+            if result.status == "missing":
+                raise RegistryNotFoundError(
+                    f"registry version not found: {result.server_name}@{result.version}"
+                )
+            return result
         except (
             RegistryNotFoundError,
             RegistryTransportError,
@@ -495,7 +507,7 @@ def verify_registry_version_with_retries(
         ) as exc:
             last_error = exc
             if attempt < attempts:
-                sleep_fn(retry_delay)
+                time.sleep(retry_delay)
     assert last_error is not None
     raise last_error
 
@@ -503,20 +515,14 @@ def verify_registry_version_with_retries(
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--manifest", type=Path, required=True)
-    parser.add_argument(
-        "--registry-base-url",
-        default=DEFAULT_REGISTRY_BASE_URL,
-    )
+    parser.add_argument("--registry-base-url", default=DEFAULT_REGISTRY_BASE_URL)
     parser.add_argument("--timeout", type=float, default=20.0)
     parser.add_argument("--attempts", type=int, default=1)
     parser.add_argument("--retry-delay", type=float, default=0.0)
     parser.add_argument(
         "--allow-prior-launcher-version",
         action="store_true",
-        help=(
-            "Accept an active already-published version whose only difference "
-            "is an earlier stable clio-kit PyPI package version."
-        ),
+        help="Accept an active version differing only by an earlier stable clio-kit wheel.",
     )
     return parser
 
@@ -529,7 +535,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             "attempts and timeout must be positive; retry-delay cannot be negative"
         )
     try:
-        result = verify_registry_version_with_retries(
+        result = verify_registry_version(
             args.manifest,
             registry_base_url=args.registry_base_url,
             timeout=args.timeout,

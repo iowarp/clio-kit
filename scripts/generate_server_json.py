@@ -16,7 +16,6 @@ Usage:
 import argparse
 import asyncio
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -52,9 +51,17 @@ PLUGIN_AUTHOR: dict[str, str] = {
     "email": "grc@illinoistech.edu",
     "url": REPO_URL,
 }
+_SCRIPTS_DIR = str(Path(__file__).resolve().parent)
+if _SCRIPTS_DIR not in sys.path:
+    sys.path.insert(0, _SCRIPTS_DIR)
+
+from verify_mcp_registry_release import (  # noqa: E402
+    SERVER_VERSIONS_FILE,
+    read_registry_publish_servers,
+    read_server_versions,
+)
+
 MAX_DESCRIPTION_LENGTH = 100
-SERVER_VERSIONS_FILE = "mcp-server-versions.toml"
-STABLE_VERSION_PATTERN = re.compile(r"[1-9][0-9]*\.[0-9]+\.[0-9]+")
 
 # Domain-specific tags for each server
 SERVER_TAGS: dict[str, list[str]] = {
@@ -186,62 +193,6 @@ def read_root_version(repo_root: Path) -> str:
     with open(pyproject_path, "rb") as f:
         data = tomllib.load(f)
     return data.get("project", {}).get("version", "1.0.0")
-
-
-def read_server_versions(repo_root: Path) -> dict[str, str]:
-    """Read the independent MCP Registry contract versions."""
-    versions_path = repo_root / SERVER_VERSIONS_FILE
-    with open(versions_path, "rb") as f:
-        data = tomllib.load(f)
-
-    if data.get("schema-version") != 1:
-        raise ValueError(f"{versions_path} must use schema-version = 1")
-    raw_versions = data.get("servers")
-    if not isinstance(raw_versions, dict) or not raw_versions:
-        raise ValueError(f"{versions_path} must define a nonempty [servers] table")
-
-    versions: dict[str, str] = {}
-    for raw_name, raw_version in raw_versions.items():
-        if not isinstance(raw_name, str) or not raw_name:
-            raise ValueError(f"{versions_path} contains an invalid server name")
-        if (
-            not isinstance(raw_version, str)
-            or STABLE_VERSION_PATTERN.fullmatch(raw_version) is None
-        ):
-            raise ValueError(
-                f"{versions_path} has an invalid stable version for {raw_name!r}"
-            )
-        versions[raw_name] = raw_version
-    if list(versions) != sorted(versions):
-        raise ValueError(f"{versions_path} server inventory must be sorted")
-    return versions
-
-
-def read_registry_publish_servers(repo_root: Path) -> tuple[str, ...]:
-    """Read the catalog of servers managed in the official MCP Registry.
-
-    Schema, runtime behavior and dependency fixes require a fresh server version
-    under [servers]. At release time, scripts/publish_mcp_registry.py reconciles
-    this catalog against the live registry, publishing only versions not yet
-    registered and failing on any manifest mismatch for an existing version.
-    """
-    versions_path = repo_root / SERVER_VERSIONS_FILE
-    with open(versions_path, "rb") as f:
-        data = tomllib.load(f)
-    release = data.get("mcp-registry-release")
-    raw_servers = release.get("publish") if isinstance(release, dict) else None
-    if not isinstance(raw_servers, list):
-        raise ValueError(
-            f"{versions_path} must define mcp-registry-release.publish as a list"
-        )
-    if not all(isinstance(server, str) and server for server in raw_servers):
-        raise ValueError(f"{versions_path} has an invalid publish server")
-    servers = tuple(cast(str, server) for server in raw_servers)
-    if len(set(servers)) != len(servers):
-        raise ValueError(f"{versions_path} has duplicate publish servers")
-    if servers != tuple(sorted(servers)):
-        raise ValueError(f"{versions_path} publish inventory must be sorted")
-    return servers
 
 
 def read_server_classification(

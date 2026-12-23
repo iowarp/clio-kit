@@ -541,16 +541,7 @@ jobs:
 
     - name: Reconcile, publish, and verify MCP Registry entries
       shell: bash
-      run: |
-        python scripts/publish_mcp_registry.py \
-          --publisher-bin ./mcp-publisher \
-          --preflight-timeout 20 \
-          --preflight-attempts 3 \
-          --preflight-retry-delay 2 \
-          --verify-timeout 60 \
-          --verify-attempts 12 \
-          --verify-retry-delay 5 \
-          --login-ttl-seconds 120
+      run: python scripts/publish_mcp_registry.py --publisher-bin ./mcp-publisher
 
   # NOTE: Smithery deprecated stdio transport (Sep 2025) and now only supports
   # hosted HTTP servers. All clio-kit servers require local access (file system,
