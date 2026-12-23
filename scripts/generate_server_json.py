@@ -218,11 +218,12 @@ def read_server_versions(repo_root: Path) -> dict[str, str]:
 
 
 def read_registry_publish_servers(repo_root: Path) -> tuple[str, ...]:
-    """Read the servers receiving new immutable Registry releases.
+    """Read the catalog of servers managed in the official MCP Registry.
 
-    Schema, runtime behavior and dependency fixes require a fresh server version.
-    An empty list means no server release is needed. Remove published entries
-    before the next release; never republish changed metadata under an old ID.
+    Schema, runtime behavior and dependency fixes require a fresh server version
+    under [servers]. At release time, scripts/publish_mcp_registry.py reconciles
+    this catalog against the live registry, publishing only versions not yet
+    registered and failing on any manifest mismatch for an existing version.
     """
     versions_path = repo_root / SERVER_VERSIONS_FILE
     with open(versions_path, "rb") as f:

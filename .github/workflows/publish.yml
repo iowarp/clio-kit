@@ -522,6 +522,10 @@ jobs:
       with:
         persist-credentials: false
 
+    - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
+      with:
+        python-version: '3.11'
+
     - name: Install mcp-publisher
       shell: bash
       run: |
@@ -535,68 +539,18 @@ jobs:
         tar -xzf "$archive" mcp-publisher
         ./mcp-publisher --version
 
-    - name: Authenticate with GitHub OIDC
-      run: ./mcp-publisher login github-oidc
-
-    - name: Publish versioned servers to MCP registry
+    - name: Reconcile, publish, and verify MCP Registry entries
+      shell: bash
       run: |
-        FAILURES=0
-        PUBLISHED=0
-        SKIPPED=0
-        mapfile -t release_servers < <(python3 - <<'PY'
-        import tomllib
-        from pathlib import Path
-
-        data = tomllib.loads(
-            Path("mcp-server-versions.toml").read_text(encoding="utf-8")
-        )
-        for server in data["mcp-registry-release"]["publish"]:
-            print(server)
-        PY
-        )
-        if [ "${#release_servers[@]}" -eq 0 ]; then
-          echo "MCP Registry: nothing to publish (no server's registry contract changed this release)"
-          exit 0
-        fi
-        for server_name in "${release_servers[@]}"; do
-          server_dir="mcp-servers/$server_name"
-          test -f "$server_dir/server.json"
-          echo "Publishing $server_name to MCP registry..."
-          if OUTPUT=$(cd "$server_dir" && ../../mcp-publisher publish 2>&1); then
-            publish_result=published
-          elif echo "$OUTPUT" | grep -qi \
-            "duplicate version\|already published\|already exists"; then
-            publish_result=duplicate
-          else
-            echo "::error::Failed to publish $server_name to MCP registry"
-            echo "$OUTPUT"
-            FAILURES=$((FAILURES + 1))
-            continue
-          fi
-
-          if python3 scripts/verify_mcp_registry_release.py \
-            --manifest "$server_dir/server.json" \
-            --timeout 60 \
-            --attempts 12 \
-            --retry-delay 5; then
-            if [ "$publish_result" = published ]; then
-              echo "Published and verified $server_name"
-              PUBLISHED=$((PUBLISHED + 1))
-            else
-              echo "Verified exact existing version for $server_name"
-              SKIPPED=$((SKIPPED + 1))
-            fi
-          else
-            echo "::error::Registry state does not exactly match $server_name"
-            echo "$OUTPUT"
-            FAILURES=$((FAILURES + 1))
-          fi
-        done
-        echo "MCP Registry: $PUBLISHED published, $SKIPPED already existed, $FAILURES failed"
-        if [ $FAILURES -gt 0 ]; then
-          echo "::error::$FAILURES server(s) failed to publish to MCP registry"
-          exit 1
-        fi
+        python scripts/publish_mcp_registry.py \
+          --publisher-bin ./mcp-publisher \
+          --preflight-timeout 20 \
+          --preflight-attempts 3 \
+          --preflight-retry-delay 2 \
+          --verify-timeout 60 \
+          --verify-attempts 12 \
+          --verify-retry-delay 5 \
+          --login-ttl-seconds 120
 
   # NOTE: Smithery deprecated stdio transport (Sep 2025) and now only supports
   # hosted HTTP servers. All clio-kit servers require local access (file system,

@@ -147,7 +147,8 @@ jobs:
           uv run --frozen mypy src scripts/generate_server_json.py \
             scripts/generate_mcp_user_contracts.py scripts/extract_mcp_metadata.py \
             scripts/verify_pypi_release.py scripts/release_authorization.py \
-            scripts/verify_mcp_registry_release.py scripts/verify_server_smoke.py
+            scripts/verify_mcp_registry_release.py scripts/publish_mcp_registry.py \
+            scripts/verify_server_smoke.py
       - name: Node server syntax
         run: node --check mcp-servers/pdf/bundle/server.js
       - name: Launcher tests
