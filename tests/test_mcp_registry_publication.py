@@ -110,6 +110,7 @@ def _write_catalog(
     ]
     for name in sorted(versions):
         lines.append(f'{name} = "{versions[name]}"')
+    root.mkdir(parents=True, exist_ok=True)
     (root / "mcp-server-versions.toml").write_text(
         "\n".join(lines) + "\n", encoding="utf-8"
     )

@@ -296,6 +296,23 @@ def _launcher_version_from_manifest(manifest: dict[str, Any]) -> str | None:
     return None
 
 
+def _without_package_versions(manifest: dict[str, Any]) -> dict[str, Any]:
+    """Copy manifest without package version fields to isolate non-coordinate drift."""
+    masked = dict(manifest)
+    packages = manifest.get("packages")
+    if isinstance(packages, list):
+        masked_packages: list[Any] = []
+        for package in packages:
+            if isinstance(package, dict):
+                pkg_copy = dict(package)
+                pkg_copy.pop("version", None)
+                masked_packages.append(pkg_copy)
+            else:
+                masked_packages.append(package)
+        masked["packages"] = masked_packages
+    return masked
+
+
 def _first_difference(expected: Any, actual: Any, path: str = "server") -> str:
     """Return a bounded description of the first structural difference."""
     if type(expected) is not type(actual):
@@ -377,6 +394,13 @@ def inspect_registry_version(
     elif allow_prior_launcher_version:
         pair = _prior_launcher_version_pair(expected, registered)
         if pair is None:
+            masked_expected = _without_package_versions(expected)
+            masked_registered = _without_package_versions(registered)
+            if masked_expected != masked_registered:
+                raise RegistryMismatchError(
+                    "registered manifest differs from server.json: "
+                    + _first_difference(masked_expected, masked_registered)
+                )
             if actual_coordinates != expected_coordinates:
                 raise RegistryMismatchError(
                     "registered package coordinates differ from server.json: "
