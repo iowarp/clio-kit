@@ -1,10 +1,13 @@
 """Partial payload selection, integrity, offline reuse and safe unpacking."""
 
+import ctypes
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import runpy
+import sys
 import tarfile
 
 import pytest
@@ -12,6 +15,7 @@ import pytest
 from clio_kit import component_store as store
 from clio_kit.client_install import install_for_client
 from clio_kit.release_components import fetch_native_package
+from clio_kit.staging import create_staging_directory
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = runpy.run_path(str(ROOT / "scripts/package_components.py"))["build_components"]
@@ -272,3 +276,64 @@ def test_cached_prompt_content_is_verified_on_every_use(
     result = runner.invoke(prompts_cli.prompt, ["review"])
     assert result.exit_code != 0 and "damaged" in result.output
     assert "Unreviewed change" not in result.output
+
+
+def _windows_dacl_protected(path: Path) -> bool:
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    sd = ctypes.c_void_p()
+    error = advapi32.GetNamedSecurityInfoW(
+        str(path),
+        1,  # SE_FILE_OBJECT
+        4,  # DACL_SECURITY_INFORMATION
+        None,
+        None,
+        None,
+        None,
+        ctypes.byref(sd),
+    )
+    assert error == 0, f"GetNamedSecurityInfoW failed with error {error}"
+    try:
+        control = ctypes.c_uint16()
+        revision = ctypes.c_uint32()
+        ok = advapi32.GetSecurityDescriptorControl(
+            sd, ctypes.byref(control), ctypes.byref(revision)
+        )
+        assert ok, "GetSecurityDescriptorControl failed"
+        return bool(control.value & 0x1000)  # SE_DACL_PROTECTED
+    finally:
+        kernel32.LocalFree(sd)
+
+
+def test_fetch_propagates_permission_error_and_rejects_unexpected_files(
+    published, monkeypatch
+):
+    target = store.fetch("server/hdf5")
+    real_scandir = os.scandir
+
+    def deny_target(path="."):
+        if Path(path) == target:
+            raise PermissionError(13, "Access is denied", str(path))
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", deny_target)
+    with pytest.raises(PermissionError):
+        store.fetch("server/hdf5")
+
+    monkeypatch.setattr(os, "scandir", real_scandir)
+    (target / "unexpected.txt").write_text("extra")
+    with pytest.raises(ValueError, match="Cached component is damaged"):
+        store.fetch("server/hdf5")
+
+
+def test_staging_and_fetch_preserve_platform_permissions(published, tmp_path):
+    target = store.fetch("server/hdf5")
+    if sys.platform == "win32":
+        assert _windows_dacl_protected(target) == _windows_dacl_protected(target.parent)
+        assert not _windows_dacl_protected(target)
+    else:
+        staging = create_staging_directory(tmp_path, prefix=".perm-")
+        try:
+            assert staging.stat().st_mode & 0o777 == 0o700
+        finally:
+            staging.rmdir()

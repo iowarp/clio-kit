@@ -5,7 +5,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 import shutil
-import tempfile
+
+from clio_kit.staging import create_staging_directory
 
 
 @dataclass
@@ -42,7 +43,7 @@ class InstallTransaction:
             parent = parent.parent
         target.parent.mkdir(parents=True, exist_ok=True)
         self.created_parents.extend(reversed(missing))
-        directory = Path(tempfile.mkdtemp(prefix=".clio-install-", dir=target.parent))
+        directory = create_staging_directory(target.parent, prefix=".clio-install-")
         self.directories.append(directory)
         staging = directory / "next"
         self.changes.append(Replacement(target, staging, directory / "previous"))

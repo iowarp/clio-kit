@@ -8,7 +8,6 @@ import os
 from pathlib import Path, PurePosixPath
 import shutil
 import tarfile
-import tempfile
 import time
 from typing import TYPE_CHECKING
 from urllib.parse import urlparse
@@ -18,6 +17,7 @@ import click
 
 from clio_kit.environment_locks import _FileLock
 from clio_kit.component_cache import guarded, record_use
+from clio_kit.staging import staging_directory
 
 if TYPE_CHECKING:
     from clio_kit.component_source import Source
@@ -64,24 +64,44 @@ def _safe_name(name: str) -> bool:
     )
 
 
+def _is_junction(path: Path) -> bool:
+    check = getattr(path, "is_junction", None)
+    return bool(check()) if callable(check) else False
+
+
+def _raise_walk_error(error: OSError) -> None:
+    raise error
+
+
 def _verified(directory: Path, record: dict) -> bool:
-    if not directory.is_dir() or directory.is_symlink():
+    if directory.is_symlink() or _is_junction(directory) or not directory.is_dir():
         return False
     actual = set()
-    for path in directory.rglob("*"):
-        if path.is_symlink():
-            return False
-        if not path.is_file():
-            continue
-        name = path.relative_to(directory).as_posix()
-        expected = record["files"].get(name)
-        if not expected or path.stat().st_size != expected["size"]:
-            return False
-        if hashlib.sha256(path.read_bytes()).hexdigest() != expected["sha256"]:
-            return False
-        if os.name != "nt" and path.stat().st_mode & 0o777 != expected["mode"]:
-            return False
-        actual.add(name)
+    # Walk with onerror instead of rglob so PermissionError propagates rather
+    # than masquerading as missing files / damaged cache content.
+    for current_root, directory_names, file_names in os.walk(
+        directory, topdown=True, onerror=_raise_walk_error, followlinks=False
+    ):
+        current = Path(current_root)
+        for dir_name in directory_names:
+            subdir = current / dir_name
+            if subdir.is_symlink() or _is_junction(subdir):
+                return False
+        for file_name in file_names:
+            path = current / file_name
+            if path.is_symlink() or _is_junction(path):
+                return False
+            if not path.is_file():
+                continue
+            name = path.relative_to(directory).as_posix()
+            expected = record["files"].get(name)
+            if not expected or path.stat().st_size != expected["size"]:
+                return False
+            if hashlib.sha256(path.read_bytes()).hexdigest() != expected["sha256"]:
+                return False
+            if os.name != "nt" and path.stat().st_mode & 0o777 != expected["mode"]:
+                return False
+            actual.add(name)
     return actual == set(record["files"])
 
 
@@ -213,15 +233,12 @@ def fetch(key: str, index: dict | None = None) -> Path:
             raise ValueError(
                 f"{key} is not cached or is damaged; offline mode forbids downloading it"
             )
-        if target.exists() or target.is_symlink():
+        if target.exists() or target.is_symlink() or _is_junction(target):
             raise ValueError(
                 f"Cached component is damaged: {target}. Remove that component directory and retry"
             )
         click.echo(f"Downloading {key} ({record['size']} bytes)", err=True)
-        with tempfile.TemporaryDirectory(
-            prefix=".fetch-", dir=target.parent
-        ) as temporary:
-            staging = Path(temporary)
+        with staging_directory(target.parent, prefix=".fetch-") as staging:
             try:
                 _download(record, data, staging / "archive.tar.gz")
                 _unpack(staging / "archive.tar.gz", staging / target.name, record)

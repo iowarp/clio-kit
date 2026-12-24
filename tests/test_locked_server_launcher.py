@@ -1,7 +1,10 @@
 """Tests for reproducible embedded MCP server launches."""
 
+import ctypes
 import hashlib
+import os
 from pathlib import Path
+import sys
 
 import click
 import pytest
@@ -140,6 +143,53 @@ def test_embedded_project_is_atomically_materialized_outside_archive_cache(
     )
     with pytest.raises(click.ClickException, match="identity verification"):
         materialize_locked_server_project(server_path, identity=identity)
+
+
+def test_materialized_project_preserves_windows_acl_and_surfaces_permission_error(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Materialized projects must inherit parent ACLs on Windows and propagate PermissionError."""
+    server_path = tmp_path / "src-server" / "ase"
+    server_path.mkdir(parents=True)
+    (server_path / "pyproject.toml").write_text(
+        "[project]\nname = 'ase-mcp'\nversion = '1.0.0'\n",
+        encoding="utf-8",
+    )
+    (server_path / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+    monkeypatch.setenv("CLIO_KIT_CACHE_DIR", str(tmp_path / "clio-cache"))
+
+    materialized = materialize_locked_server_project(server_path)
+    if sys.platform == "win32":
+        advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        sd = ctypes.c_void_p()
+        assert (
+            advapi32.GetNamedSecurityInfoW(
+                str(materialized), 1, 4, None, None, None, None, ctypes.byref(sd)
+            )
+            == 0
+        )
+        try:
+            control = ctypes.c_uint16()
+            revision = ctypes.c_uint32()
+            assert advapi32.GetSecurityDescriptorControl(
+                sd, ctypes.byref(control), ctypes.byref(revision)
+            )
+            assert not (control.value & 0x1000)
+        finally:
+            kernel32.LocalFree(sd)
+
+    real_scandir = os.scandir
+
+    def deny_materialized(path="."):
+        if Path(path) == materialized:
+            raise PermissionError(13, "Access is denied", str(path))
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", deny_materialized)
+    with pytest.raises(PermissionError):
+        locked_server_project_identity(materialized)
 
 
 def _legacy_v3_project_digest(project: Path) -> str:
