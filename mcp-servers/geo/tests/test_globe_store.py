@@ -98,11 +98,18 @@ async def test_preexisting_legacy_view_reopens_without_copy_and_survives_cache_w
     monkeypatch.setenv("CLIO_KIT_CACHE_DIR", str(kit_cache))
     monkeypatch.setattr(globe_store, "_default_store_dir", lambda: legacy_root)
 
-    # Reopening a pre-existing view reads from legacy without copying into kit_data.
+    # Reopening a pre-existing view reads from legacy without copying into kit_data,
+    # including when reopened with its unchanged saved title (as REOPEN_META does).
     async with Client(mcp) as client:
         reopened = await client.call_tool("show_on_globe", {"view": view_id})
         assert reopened.structured_content["view"] == view_id
         assert reopened.structured_content["layers"][0]["features"] == 1
+        assert not (kit_data / "geo" / "globe" / f"{view_id}.json").exists()
+
+        reopened_with_title = await client.call_tool(
+            "show_on_globe", {"view": view_id, "title": "Pre-existing globe"}
+        )
+        assert reopened_with_title.structured_content["view"] == view_id
         assert not (kit_data / "geo" / "globe" / f"{view_id}.json").exists()
 
         # Editing writes the updated record to CLIO_KIT_DATA_DIR while leaving legacy untouched.

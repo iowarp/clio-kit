@@ -263,6 +263,7 @@ def show_on_globe(
 ) -> ToolResult:
     """Build the view, save it and return the lean result."""
     restored = view is not None
+    mutated = not restored
     if restored:
         if layers or files:
             raise ToolError("Pass view to show a saved view again, or layers/files, not both.")
@@ -271,10 +272,16 @@ def show_on_globe(
         except GlobeStoreError as exc:
             raise ToolError(f"{exc} [{exc.reason}]") from exc
         if bbox is not None or camera is not None or title:
-            record = {**record}
-            record["bbox"] = _check_bbox(bbox) if bbox is not None else record.get("bbox")
-            record["camera"] = _check_camera(camera) if camera is not None else record.get("camera")
-            record["title"] = title or record.get("title", "")
+            new_bbox = _check_bbox(bbox) if bbox is not None else record.get("bbox")
+            new_camera = _check_camera(camera) if camera is not None else record.get("camera")
+            new_title = title or record.get("title", "")
+            if (
+                new_bbox != record.get("bbox")
+                or new_camera != record.get("camera")
+                or new_title != record.get("title", "")
+            ):
+                record = {**record, "bbox": new_bbox, "camera": new_camera, "title": new_title}
+                mutated = True
         specs = list(record["layers"])
     else:
         specs = list(layers or []) + [
@@ -295,10 +302,11 @@ def show_on_globe(
     record["layers"] = saved_specs
     payload = _view_payload(record["id"], str(record.get("title") or ""), normalized, record)
     unsaved: str | None = None
-    try:
-        save_view(record)
-    except GlobeStoreError as exc:
-        unsaved = exc.reason
+    if mutated:
+        try:
+            save_view(record)
+        except GlobeStoreError as exc:
+            unsaved = exc.reason
     reopen: dict[str, Any] = {"view": record["id"]}
     if record.get("title"):
         reopen = {"title": record["title"], **reopen}
