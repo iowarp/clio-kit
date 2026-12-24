@@ -1,7 +1,7 @@
 {
   "name": "clio-slicer",
   "description": "Slice 3D models (STL, 3MF, STEP) with the PrusaSlicer or OrcaSlicer installed here, and see the toolpaths layer by layer.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": {
     "name": "IoWarp Team - Gnosis Research Center",
     "email": "grc@illinoistech.edu",

@@ -25,7 +25,7 @@ PATHS_META = "ai.iowarp.clio/paths"
 
 mcp = FastMCP(
     "decimer",
-    version="1.0.0",  # keep equal to mcp-server-versions.toml
+    version="1.0.1",  # keep equal to mcp-server-versions.toml
     instructions=(
         "Read a chemical structure drawing (a PNG or JPEG of one molecule) into SMILES "
         "with the DECIMER model, and check the SMILES with RDKit. image_to_smiles returns "

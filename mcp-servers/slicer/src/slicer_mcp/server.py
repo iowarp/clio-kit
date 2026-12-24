@@ -26,7 +26,7 @@ PATHS_META = "ai.iowarp.clio/paths"
 
 mcp = FastMCP(
     "slicer",
-    version="1.0.0",  # keep equal to mcp-server-versions.toml
+    version="1.0.1",  # keep equal to mcp-server-versions.toml
     instructions=(
         "Slice 3D models (STL, 3MF, STEP) for a 3D printer with the PrusaSlicer or "
         "OrcaSlicer installed on this machine, and show the toolpaths layer by layer. "

@@ -41,7 +41,7 @@
       "key": "mcpServers"
     }
   },
-  "version": "2.15.0",
+  "version": "2.15.1",
   "publishers": [
     {
       "id": "clio-kit",
@@ -340,7 +340,7 @@
       "description": "Molecular calculations with ASE: SMILES to 3D, energies, optimizations, vibrations, thermochemistry and IR spectra.",
       "publisher": "clio-kit",
       "origin": "Maintained",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "Scientific computing",
       "source": "https://github.com/iowarp/clio-kit",
       "path": "mcp-servers/ase",
@@ -930,7 +930,7 @@
       "description": "Read a chemical structure drawing (PNG, JPEG) into SMILES with the DECIMER image-to-SMILES model, checked with RDKit.",
       "publisher": "clio-kit",
       "origin": "Maintained",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "Scientific computing",
       "source": "https://github.com/iowarp/clio-kit",
       "path": "mcp-servers/decimer",
@@ -1224,7 +1224,7 @@
       "description": "MCP server for rendering GeoJSON vector layers into map images with basemaps",
       "publisher": "clio-kit",
       "origin": "Maintained",
-      "version": "2.4.2",
+      "version": "2.4.3",
       "category": "Geoscience",
       "source": "https://github.com/iowarp/clio-kit",
       "path": "mcp-servers/geo",
@@ -2593,7 +2593,7 @@
       "description": "See and measure 3D scientific data in ParaView, on this machine or over SSH, in a live view.",
       "publisher": "clio-kit",
       "origin": "Maintained",
-      "version": "3.3.21",
+      "version": "3.3.22",
       "category": "Analysis & visualization",
       "source": "https://github.com/iowarp/clio-kit",
       "path": "mcp-servers/paraview",
@@ -3276,7 +3276,7 @@
       "description": "Slice 3D models (STL, 3MF, STEP) with the PrusaSlicer or OrcaSlicer installed here, and see the toolpaths layer by layer.",
       "publisher": "clio-kit",
       "origin": "Maintained",
-      "version": "1.0.0",
+      "version": "1.0.1",
       "category": "Fabrication",
       "source": "https://github.com/iowarp/clio-kit",
       "path": "mcp-servers/slicer",

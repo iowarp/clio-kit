@@ -2,6 +2,39 @@
 
 All notable user-facing changes to CLIO Kit are documented here, newest first.
 
+## 2.15.1 - Unreleased
+
+CLIO Kit 2.15.1 fixes Windows confined-launch cache access, warm-start locking,
+durable user storage for Geo and Slicer, ParaView offscreen renderer failure
+diagnostics, and MCP Registry publication for changed-only releases.
+
+- **Windows launcher component cache ACLs and warm Python starts**: component
+  installation preserves inherited Windows directory DACLs across staging moves
+  and repairs already-verified caches so confined AppContainer processes can read
+  prepared components without reporting `"Cached component is damaged"`. Prepared
+  Python environments record a verified `.built.json` marker and launch their
+  installed entry point directly on warm starts, avoiding `uv sync`,
+  `uv cache prune` and `uv-cache/.lock` opens inside confined launches.
+- **ase 1.0.1 and decimer 1.0.1 honour `CLIO_KIT_CACHE_DIR`**: calculator
+  environments (`ase`) and downloaded model weights (`decimer`) fall back to
+  `CLIO_KIT_CACHE_DIR` after their server-specific overrides before using
+  `platformdirs`, preventing `WinError 5` writes to inaccessible user-profile
+  AppData folders under confinement.
+- **geo 2.4.3 and slicer 1.0.1 separate durable user data (`CLIO_KIT_DATA_DIR`)
+  from disposable caches**: saved globe views and slices persist under
+  `CLIO_KIT_DATA_DIR` (after `GEO_MCP_GLOBE_DIR` / `SLICER_MCP_HOME`), keep
+  explicit homes strictly isolated unless `CLIO_KIT_LEGACY_DATA_FALLBACK=1` is
+  set, resolve each slice record and its layer/G-code files as one atomic unit,
+  avoid rewriting files on read-only globe reopen, and fix doubled blank lines
+  in Windows slicer CSV exports.
+- **paraview 3.3.22 reports missing offscreen OpenGL renderers immediately**:
+  offscreen renders detect a missing renderer and fail fast with `[no_renderer]`
+  and actionable Mesa/driver guidance instead of stalling.
+- **MCP Registry publication (#456)**: `scripts/publish_mcp_registry.py`
+  handles changed-only releases cleanly, publishes missing versions from partial
+  releases alongside newly bumped servers, distinguishes already-published
+  versions from true drift, and refreshes OIDC authorization before publication.
+
 ## 2.15.0 - 2026-12-20
 
 A new slicer3d server lets a person and an agent segment one image volume

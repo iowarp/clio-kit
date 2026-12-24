@@ -3,4 +3,4 @@
 Adapted from ChemGraph (argonne-lcf/ChemGraph, Apache-2.0); see the README NOTICE.
 """
 
-__version__ = "1.0.0"
+__version__ = "1.0.1"

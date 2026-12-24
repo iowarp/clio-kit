@@ -1,6 +1,6 @@
 [project]
 name = "decimer-mcp"
-version = "1.0.0"
+version = "1.0.1"
 description = "Read a chemical structure drawing (PNG, JPEG) into SMILES with the DECIMER image-to-SMILES model, checked with RDKit."
 readme = "README.md"
 # TensorFlow 2.20 CPU wheels are what DECIMER 2.8 runs on; this server pins 3.11-3.12.

@@ -3,7 +3,7 @@
   "name": "io.github.iowarp/slicer-mcp",
   "title": "CLIO Slicer",
   "description": "Slice 3D models (STL, 3MF, STEP) with the PrusaSlicer or OrcaSlicer installed here, and see the...",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "repository": {
     "url": "https://github.com/iowarp/clio-kit",
     "source": "github"
@@ -12,7 +12,7 @@
     {
       "registryType": "pypi",
       "identifier": "clio-kit",
-      "version": "2.15.0",
+      "version": "2.15.1",
       "transport": {
         "type": "stdio"
       },

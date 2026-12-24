@@ -31,7 +31,7 @@ WRITE = {"machine": "local", "access": "write"}
 
 mcp = FastMCP(
     "ase",
-    version="1.0.0",  # keep equal to mcp-server-versions.toml
+    version="1.0.1",  # keep equal to mcp-server-versions.toml
     instructions=(
         "Molecular calculations with ASE on structure files. smiles_to_structure builds a 3D "
         "structure (XYZ + SDF) from SMILES; inspect_structure reports formula, bonds and "

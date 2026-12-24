@@ -1,7 +1,7 @@
 {
   "name": "clio-decimer",
   "description": "Read a chemical structure drawing (PNG, JPEG) into SMILES with the DECIMER image-to-SMILES model, checked with RDKit.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": {
     "name": "IoWarp Team - Gnosis Research Center",
     "email": "grc@illinoistech.edu",

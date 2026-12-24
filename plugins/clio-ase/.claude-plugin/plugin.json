@@ -1,7 +1,7 @@
 {
   "name": "clio-ase",
   "description": "Molecular calculations with ASE: SMILES to 3D, energies, optimizations, vibrations, thermochemistry and IR spectra.",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "author": {
     "name": "IoWarp Team - Gnosis Research Center",
     "email": "grc@illinoistech.edu",
