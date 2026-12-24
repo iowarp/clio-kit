@@ -506,6 +506,11 @@ def test_fetch_repairs_legacy_windows_private_cache_in_place(published, monkeypa
                 check=True,
                 capture_output=True,
             )
+            subprocess.run(
+                ["icacls", str(custom), "/deny", "*S-1-5-32-546:(OI)(CI)(RX)"],
+                check=True,
+                capture_output=True,
+            )
             assert restore_windows_inherited_dacl(custom) is False
             assert _windows_dacl_protected(custom)
             assert (

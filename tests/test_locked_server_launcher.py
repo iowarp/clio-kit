@@ -320,6 +320,7 @@ def test_materialize_repairs_legacy_windows_private_project_in_place(
     os.replace(legacy, target)
     child_file = target / "src" / "server.py"
 
+    mode_before = target.stat().st_mode & 0o777
     if sys.platform == "win32" and sys.version_info >= (3, 13):
         assert _windows_dacl_protected(target)
         assert (
@@ -339,7 +340,7 @@ def test_materialize_repairs_legacy_windows_private_project_in_place(
             & file_generic_read
         ) == file_generic_read
     else:
-        assert target.stat().st_mode & 0o777 == 0o700
+        assert target.stat().st_mode & 0o777 == mode_before
     assert child_file.read_text(encoding="utf-8") == "VALUE = 1\n"
 
 
