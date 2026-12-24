@@ -12,7 +12,9 @@ frozen sync then repairs any partially installed packages in place.
 
 from __future__ import annotations
 
+import json
 import os
+import platform
 import shutil
 import subprocess
 import sys
@@ -20,9 +22,17 @@ import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from pathlib import Path
+from typing import Final
 
 from clio_kit._env_cache_config import EmitEvent
 from clio_kit.environment_locks import EnvironmentBuildLock, environment_in_use
+
+_PYTHON_ENV_MARKER_SCHEMA: Final = "clio-kit.python-env-built.v1"
+
+
+def environment_bin_dir(environment: Path) -> Path:
+    """Return the scripts/binaries directory inside a venv at ``environment``."""
+    return environment / ("Scripts" if os.name == "nt" else "bin")
 
 
 def environment_interpreter(environment: Path) -> Path:
@@ -30,6 +40,101 @@ def environment_interpreter(environment: Path) -> Path:
     if os.name == "nt":
         return environment / "Scripts" / "python.exe"
     return environment / "bin" / "python"
+
+
+def environment_entry_executable(environment: Path, entry: str) -> Path | None:
+    """Return the installed console entry inside ``environment``, if present."""
+    if not entry or "/" in entry or "\\" in entry or entry in {".", ".."}:
+        return None
+    bin_dir = environment_bin_dir(environment)
+    if os.name == "nt":
+        candidates = (
+            (bin_dir / entry,)
+            if entry.lower().endswith((".exe", ".cmd", ".bat"))
+            else (
+                bin_dir / f"{entry}.exe",
+                bin_dir / f"{entry}.cmd",
+                bin_dir / f"{entry}.bat",
+            )
+        )
+        for candidate in candidates:
+            if candidate.is_file():
+                return candidate
+        return None
+    candidate = bin_dir / entry
+    if candidate.is_file() and os.access(candidate, os.X_OK):
+        return candidate
+    return None
+
+
+def python_environment_marker(environment: Path) -> Path:
+    """Return the dot-prefixed completion marker sibling for ``environment``."""
+    return environment.parent / f".{environment.name}.built.json"
+
+
+def _python_environment_identity(
+    environment: Path, *, project_sha256: str
+) -> dict[str, object] | None:
+    if not is_complete_environment(environment):
+        return None
+    try:
+        interpreter = environment_interpreter(environment)
+        stamp = interpreter.stat()
+        resolved_env = str(environment.resolve())
+    except OSError:
+        return None
+    return {
+        "schema": _PYTHON_ENV_MARKER_SCHEMA,
+        "runtime": "python",
+        "project_sha256": project_sha256,
+        "platform": platform.system(),
+        "machine": platform.machine(),
+        "environment": resolved_env,
+        "interpreter_mtime": stamp.st_mtime_ns,
+        "interpreter_size": stamp.st_size,
+    }
+
+
+def is_prepared_python_environment(
+    environment: Path, *, project_sha256: str, entry: str
+) -> bool:
+    """Whether ``environment`` is a verified prepared venv with ``entry``."""
+    identity = _python_environment_identity(environment, project_sha256=project_sha256)
+    if identity is None:
+        return False
+    if environment_entry_executable(environment, entry) is None:
+        return False
+    try:
+        recorded = json.loads(
+            python_environment_marker(environment).read_text(encoding="utf-8")
+        )
+    except (OSError, ValueError):
+        return False
+    return recorded == identity
+
+
+def write_python_environment_marker(environment: Path, *, project_sha256: str) -> None:
+    """Atomically record that ``environment`` finished a frozen sync."""
+    identity = _python_environment_identity(environment, project_sha256=project_sha256)
+    if identity is None:
+        return
+    marker = python_environment_marker(environment)
+    temporary = (
+        marker.parent / f".{environment.name}.{os.getpid()}.{time.time_ns()}.built.tmp"
+    )
+    try:
+        temporary.write_text(json.dumps(identity), encoding="utf-8")
+        os.replace(temporary, marker)
+    except OSError:
+        temporary.unlink(missing_ok=True)
+
+
+def clear_python_environment_marker(environment: Path) -> None:
+    """Remove any completion marker for ``environment``."""
+    try:
+        python_environment_marker(environment).unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def is_complete_environment(environment: Path) -> bool:
@@ -78,6 +183,7 @@ def discard_partial_environment(
             }
         )
         return False
+    clear_python_environment_marker(environment)
     discarded = _staging_path(environment)
     os.replace(environment, discarded)
     emit(

@@ -9,6 +9,7 @@ import shutil
 import sys
 import subprocess
 import sysconfig
+from collections.abc import Callable
 from pathlib import Path
 import click
 
@@ -38,7 +39,14 @@ from clio_kit.env_cache import (
     default_event_emitter,
     maintain_after_build,
 )
-from clio_kit.environment_build import locked_environment_build
+from clio_kit.environment_build import (
+    clear_python_environment_marker,
+    environment_bin_dir,
+    environment_entry_executable,
+    is_prepared_python_environment,
+    locked_environment_build,
+    write_python_environment_marker,
+)
 from clio_kit.plugins import PLUGIN_COMMANDS
 from clio_kit.runtime_build import cached_build
 from clio_kit.retired_servers import unknown_server_lines
@@ -595,6 +603,98 @@ def _locked_environment_build(
     )
 
 
+def _ensure_locked_environment_built(
+    runtime: _LockedServerRuntime,
+    entry_command: str,
+    uv: str,
+    child_environment: dict[str, str],
+    held: contextlib.ExitStack,
+    build_fn: Callable[[], bool],
+) -> tuple[bool, bool]:
+    """Ensure ``runtime.environment`` is built and hold its in-use marker.
+
+    Returns ``(ok, rebuilt)``. A prepared Python environment is verified while
+    holding the in-use marker so warm launches skip ``uv sync`` and never open
+    ``uv-cache/.lock``. On a miss the temporary marker is released before taking
+    the build lock so partial-environment healing never sees a waiter as live.
+    """
+    if runtime.runtime == "python":
+        with contextlib.ExitStack() as probe:
+            probe.enter_context(
+                EnvironmentInUseMarker(runtime.cache_root, runtime.environment.name)
+            )
+            if is_prepared_python_environment(
+                runtime.environment,
+                project_sha256=runtime.project_sha256,
+                entry=entry_command,
+            ):
+                held.push(probe.pop_all())
+                return True, False
+        with _locked_environment_build(runtime, uv, child_environment):
+            held.enter_context(
+                EnvironmentInUseMarker(runtime.cache_root, runtime.environment.name)
+            )
+            if is_prepared_python_environment(
+                runtime.environment,
+                project_sha256=runtime.project_sha256,
+                entry=entry_command,
+            ):
+                return True, False
+            clear_python_environment_marker(runtime.environment)
+            built = build_fn()
+            if built:
+                write_python_environment_marker(
+                    runtime.environment, project_sha256=runtime.project_sha256
+                )
+            return built, built
+
+    ran_build = False
+
+    def tracked_build() -> bool:
+        nonlocal ran_build
+        ran_build = True
+        return build_fn()
+
+    with _locked_environment_build(runtime, uv, child_environment):
+        held.enter_context(
+            EnvironmentInUseMarker(runtime.cache_root, runtime.environment.name)
+        )
+        built = cached_build(runtime.runtime, runtime.project, tracked_build)
+    return built, bool(built and ran_build)
+
+
+def _python_direct_launch(
+    runtime: _LockedServerRuntime,
+    entry_command: str,
+    args: tuple[str, ...],
+    child_environment: dict[str, str],
+) -> list[str] | None:
+    """Launch a prepared Python server directly from its venv when possible.
+
+    Running the installed console entry avoids spawning ``uv run`` on warm
+    starts, which still opens ``uv-cache/.lock`` for write even with
+    ``--no-sync``.
+    """
+    if runtime.runtime != "python":
+        return None
+    executable = environment_entry_executable(runtime.environment, entry_command)
+    if executable is None:
+        return None
+    bin_dir = str(environment_bin_dir(runtime.environment))
+    path_key = (
+        next((key for key in child_environment if key.upper() == "PATH"), "PATH")
+        if os.name == "nt"
+        else "PATH"
+    )
+    existing_path = child_environment.get(path_key, "")
+    child_environment[path_key] = (
+        f"{bin_dir}{os.pathsep}{existing_path}" if existing_path else bin_dir
+    )
+    child_environment["VIRTUAL_ENV"] = str(runtime.environment)
+    child_environment.pop("PYTHONHOME", None)
+    return [str(executable), *args]
+
+
 def _run_locked_local_server(
     server_path: Path,
     entry_command: str,
@@ -615,23 +715,19 @@ def _run_locked_local_server(
 
     uv = uv_command()
     with contextlib.ExitStack() as held:
-        # The in-use marker is entered inside the build lock, so a launcher
-        # waiting for the lock never looks like a live holder of the
-        # environment being healed, and it stays held for the whole launch.
-        with _locked_environment_build(runtime, uv, child_environment):
-            held.enter_context(
-                EnvironmentInUseMarker(runtime.cache_root, runtime.environment.name)
-            )
-            built = cached_build(
-                runtime.runtime,
-                runtime.project,
-                lambda: _build_locked_environment(
-                    runtime.runtime, runtime.project, entry_command, child_environment
-                ),
-            )
-        if built:
+        built, rebuilt = _ensure_locked_environment_built(
+            runtime,
+            entry_command,
+            uv,
+            child_environment,
+            held,
+            lambda: _build_locked_environment(
+                runtime.runtime, runtime.project, entry_command, child_environment
+            ),
+        )
+        if rebuilt:
             _maintain_cache_after_build(runtime, uv)
-        else:
+        elif not built:
             default_event_emitter(
                 {
                     "event": "cache_maintenance_skipped",
@@ -642,8 +738,10 @@ def _run_locked_local_server(
             raise click.ClickException(
                 f"Failed to build locked {runtime.runtime} server {runtime.server}"
             )
-        cmd = locked_server_command(runtime.project, entry_command, runtime.runtime)
-        cmd.extend(args)
+        cmd = _python_direct_launch(runtime, entry_command, args, child_environment)
+        if cmd is None:
+            cmd = locked_server_command(runtime.project, entry_command, runtime.runtime)
+            cmd.extend(args)
         _run_child_command(cmd, entry_command, child_environment)
 
 

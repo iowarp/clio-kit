@@ -18,7 +18,6 @@ from typing import NoReturn
 
 import click
 
-from clio_kit.env_cache import EnvironmentInUseMarker
 from clio_kit.runtimes import UnsupportedRuntime
 
 # Exit codes and ``error`` kinds are stable: CLIO maps them to its typed
@@ -132,7 +131,6 @@ def prepare_server(server: str | None, branch: str | None) -> None:
     """Build or sync one server's environment without starting it, then exit 0."""
     import clio_kit as kit
     from clio_kit.component_store import server_project
-    from clio_kit.runtime_build import cached_build
 
     if not server:
         raise click.UsageError("--prepare requires a server name.")
@@ -182,11 +180,14 @@ def prepare_server(server: str | None, branch: str | None) -> None:
     uv = kit.uv_command()
     with contextlib.ExitStack() as held:
         try:
-            with kit._locked_environment_build(runtime, uv, child_environment):
-                held.enter_context(
-                    EnvironmentInUseMarker(runtime.cache_root, runtime.environment.name)
-                )
-                built = cached_build(runtime.runtime, runtime.project, build)
+            built, rebuilt = kit._ensure_locked_environment_built(
+                runtime,
+                entry_command,
+                uv,
+                child_environment,
+                held,
+                build,
+            )
         except UnsupportedRuntime as exc:
             _prepare_failed(server_lower, toolchain_kind, str(exc))
         except FileNotFoundError as exc:
@@ -212,7 +213,8 @@ def prepare_server(server: str | None, branch: str | None) -> None:
                 _classify_build_output(text),
                 f"{runtime.runtime} build exited {completed.returncode}: {text[-1500:]}",
             )
-        kit._maintain_cache_after_build(runtime, uv)
+        if rebuilt:
+            kit._maintain_cache_after_build(runtime, uv)
     _emit_prepare_result(
         {
             "status": "prepared",

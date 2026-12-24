@@ -40,6 +40,7 @@ from clio_kit._env_cache_config import (
     optional_positive_int_config as _optional_positive_int_config,
     positive_int_config as _positive_int_config,
 )
+from clio_kit.environment_build import clear_python_environment_marker
 from clio_kit.environment_locks import (
     ENVIRONMENTS_DIRNAME,
     LOCKS_DIRNAME,
@@ -592,11 +593,13 @@ def _apply_keep_newest(
         paths = identity.all_paths()
         freed = sum(_dir_size(path) for path in paths)
         if not dry_run:
+            env_dir_name = f"{identity.server}-{identity.hash_prefix}"
+            clear_python_environment_marker(
+                cache_root / ENVIRONMENTS_DIRNAME / env_dir_name
+            )
             for path in paths:
                 _remove_tree(path)
-            _remove_tree(
-                _locks_dir(cache_root, f"{identity.server}-{identity.hash_prefix}")
-            )
+            _remove_tree(_locks_dir(cache_root, env_dir_name))
         evicted.append(
             EvictedEnvironment(
                 server=identity.server,
