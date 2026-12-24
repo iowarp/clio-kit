@@ -51,14 +51,26 @@ MODELS: dict[bool, _Model] = {
 }
 MAX_SMILES_CHARS = 4000
 CACHE_ENV = "DECIMER_MCP_CACHE"
+KIT_CACHE_DIR_VAR = "CLIO_KIT_CACHE_DIR"
 
 _lock = threading.Lock()
 _loaded: set[bool] = set()
 
 
 def cache_dir() -> Path:
-    """Where the model weights live: ``$DECIMER_MCP_CACHE`` or the user cache folder."""
-    return Path(os.environ.get(CACHE_ENV) or user_cache_dir("decimer-mcp", "iowarp"))
+    """Where the model weights live.
+
+    Precedence: explicit ``DECIMER_MCP_CACHE``, then
+    ``CLIO_KIT_CACHE_DIR/decimer-mcp`` when the host supplies a nonblank Kit
+    cache directory, then the platform user cache folder.
+    """
+    configured = os.environ.get(CACHE_ENV, "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    kit_cache = os.environ.get(KIT_CACHE_DIR_VAR, "").strip()
+    if kit_cache:
+        return Path(kit_cache).expanduser() / "decimer-mcp"
+    return Path(user_cache_dir("decimer-mcp", "iowarp"))
 
 
 def _model_present(hand_drawn: bool) -> bool:

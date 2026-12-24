@@ -29,9 +29,11 @@ The first call downloads the weights from Zenodo and later calls reuse them:
 - the hand-drawn model is 285 MiB (299 MB) zipped. Its tokenizer comes from the printed
   model's archive, so the hand-drawn model's first use needs that archive too.
 
-Both models together take 664 MB unpacked. They are cached under the user cache folder
-(`platformdirs`, `~/.cache/decimer-mcp` on Linux), or under `$DECIMER_MCP_CACHE`. The
-download is reported in the result text of the call that made it.
+Both models together take 664 MB unpacked. Model-cache location resolves in
+order: `$DECIMER_MCP_CACHE`, then `$CLIO_KIT_CACHE_DIR/decimer-mcp` when a host
+supplies a nonblank Kit cache directory, then the user cache folder
+(`platformdirs`, `~/.cache/decimer-mcp` on Linux). The download is reported in
+the result text of the call that made it.
 
 Measured on 4 CPU cores:
 
