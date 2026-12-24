@@ -28,6 +28,18 @@ _UNPROTECTED_DACL_SECURITY_INFORMATION = 0x20000000
 _SE_DACL_PROTECTED = 0x1000
 _SDDL_REVISION_1 = 1
 _ACL_REVISION = 2
+_ERROR_INVALID_FUNCTION = 1
+_ERROR_FILE_NOT_FOUND = 2
+_ERROR_PATH_NOT_FOUND = 3
+_ERROR_NOT_SUPPORTED = 50
+_NOT_APPLICABLE_WIN32_ERRORS = frozenset(
+    {
+        _ERROR_INVALID_FUNCTION,
+        _ERROR_FILE_NOT_FOUND,
+        _ERROR_PATH_NOT_FOUND,
+        _ERROR_NOT_SUPPORTED,
+    }
+)
 _SDDL_DACL_RE = re.compile(r"^D:([A-Z]*)((\([^)]+\))+)$")
 _ACE_RE = re.compile(r"\([^)]+\)")
 # Exact DACL set by CPython 3.13+ os.mkdir(path, 0o700) on Windows (gh-112202).
@@ -59,6 +71,16 @@ def _is_python_private_dacl_sddl(sddl: str) -> bool:
     )
 
 
+def _windows_security_error(operation: str, path: Path, code: int) -> OSError:
+    if sys.platform == "win32":
+        detail = ctypes.FormatError(code).strip()
+        suffix = f" ({detail})" if detail else ""
+        return ctypes.WinError(
+            code, f"{operation} failed for {path}: Win32 error {code}{suffix}"
+        )
+    return OSError(code, f"{operation} failed for {path}: Win32 error {code}")
+
+
 def restore_windows_inherited_dacl(directory: Path) -> bool:
     """Restore parent NTFS DACL inheritance on a verified cache tree from 2.15.0.
 
@@ -68,6 +90,11 @@ def restore_windows_inherited_dacl(directory: Path) -> bool:
     ``UNPROTECTED_DACL_SECURITY_INFORMATION`` so NTFS propagates
     ``directory.parent``'s existing inherited ACL across the subtree in place
     without modifying files or broadening permissions beyond the parent.
+
+    Returns ``True`` when the legacy DACL was repaired, ``False`` when repair is
+    not applicable (non-Windows, non-ACL filesystem, already inheriting, or a
+    nonmatching custom protected ACL). Raises ``OSError`` (or ``PermissionError``
+    for ``ERROR_ACCESS_DENIED``) if a native Win32 security API call fails.
     """
     if sys.platform != "win32":
         return False
@@ -131,25 +158,27 @@ def restore_windows_inherited_dacl(directory: Path) -> bool:
     local_free.restype = wt.HLOCAL
 
     sd = wt.LPVOID()
-    if (
-        get_info(
-            str(directory),
-            _SE_FILE_OBJECT,
-            _DACL_SECURITY_INFORMATION,
-            None,
-            None,
-            None,
-            None,
-            ctypes.byref(sd),
-        )
-        != 0
-    ):
+    error = get_info(
+        str(directory),
+        _SE_FILE_OBJECT,
+        _DACL_SECURITY_INFORMATION,
+        None,
+        None,
+        None,
+        None,
+        ctypes.byref(sd),
+    )
+    if error in _NOT_APPLICABLE_WIN32_ERRORS:
         return False
+    if error != 0:
+        raise _windows_security_error("GetNamedSecurityInfoW", directory, error)
     try:
         control = wt.WORD()
         revision = wt.DWORD()
         if not get_control(sd, ctypes.byref(control), ctypes.byref(revision)):
-            return False
+            raise _windows_security_error(
+                "GetSecurityDescriptorControl", directory, ctypes.get_last_error()
+            )
         if not (control.value & _SE_DACL_PROTECTED):
             return False
 
@@ -161,7 +190,11 @@ def restore_windows_inherited_dacl(directory: Path) -> bool:
             ctypes.byref(sddl_ptr),
             None,
         ):
-            return False
+            raise _windows_security_error(
+                "ConvertSecurityDescriptorToStringSecurityDescriptorW",
+                directory,
+                ctypes.get_last_error(),
+            )
         try:
             sddl = sddl_ptr.value or ""
         finally:
@@ -174,19 +207,21 @@ def restore_windows_inherited_dacl(directory: Path) -> bool:
 
     empty_acl = (ctypes.c_byte * 8)()
     if not init_acl(empty_acl, ctypes.sizeof(empty_acl), _ACL_REVISION):
-        return False
-    return (
-        set_info(
-            str(directory),
-            _SE_FILE_OBJECT,
-            _DACL_SECURITY_INFORMATION | _UNPROTECTED_DACL_SECURITY_INFORMATION,
-            None,
-            None,
-            empty_acl,
-            None,
+        raise _windows_security_error(
+            "InitializeAcl", directory, ctypes.get_last_error()
         )
-        == 0
+    error = set_info(
+        str(directory),
+        _SE_FILE_OBJECT,
+        _DACL_SECURITY_INFORMATION | _UNPROTECTED_DACL_SECURITY_INFORMATION,
+        None,
+        None,
+        empty_acl,
+        None,
     )
+    if error != 0:
+        raise _windows_security_error("SetNamedSecurityInfoW", directory, error)
+    return True
 
 
 def _rmtree(directory: Path) -> None:
