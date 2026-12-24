@@ -9,11 +9,14 @@ import shutil
 import sys
 import subprocess
 import sysconfig
-import tempfile
 from pathlib import Path
 import click
 
 from clio_kit.cache_cli import CACHE_GROUP, clio_cache_root
+from clio_kit.staging import (
+    create_staging_directory,
+    restore_windows_inherited_dacl,
+)
 from clio_kit.discovery import (
     discover_servers_in,
     is_servers_root,
@@ -239,11 +242,15 @@ def _runtime_project_files(server_path: Path, runtime: str = "python") -> list[P
             f"Embedded MCP server '{server_path.name}' is not a real directory."
         )
 
+    def _raise_walk_error(error: OSError) -> None:
+        raise error
+
     inputs: list[Path] = []
     total_bytes = 0
     for current_root, directory_names, file_names in os.walk(
         root,
         topdown=True,
+        onerror=_raise_walk_error,
         followlinks=False,
     ):
         current = Path(current_root)
@@ -352,15 +359,14 @@ def materialize_locked_server_project(
 
     if target.exists():
         verify_materialized(target)
+        restore_windows_inherited_dacl(target)
         return target
 
     target.parent.mkdir(parents=True, exist_ok=True)
-    temporary = Path(
-        tempfile.mkdtemp(
-            dir=target.parent,
-            prefix=f".{project_sha256}.",
-            suffix=".tmp",
-        )
+    temporary = create_staging_directory(
+        target.parent,
+        prefix=f".{project_sha256}.",
+        suffix=".tmp",
     )
     source_root = server_path.resolve(strict=True)
     try:
@@ -375,6 +381,7 @@ def materialize_locked_server_project(
             if not target.is_dir():
                 raise
         verify_materialized(target)
+        restore_windows_inherited_dacl(target)
         return target
     finally:
         if temporary.exists():

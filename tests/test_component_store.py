@@ -1,10 +1,13 @@
 """Partial payload selection, integrity, offline reuse and safe unpacking."""
 
+import ctypes
 import hashlib
 import io
 import json
+import os
 from pathlib import Path
 import runpy
+import sys
 import tarfile
 
 import pytest
@@ -12,6 +15,10 @@ import pytest
 from clio_kit import component_store as store
 from clio_kit.client_install import install_for_client
 from clio_kit.release_components import fetch_native_package
+from clio_kit.staging import (
+    _is_python_private_dacl_sddl,
+    create_staging_directory,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = runpy.run_path(str(ROOT / "scripts/package_components.py"))["build_components"]
@@ -272,3 +279,286 @@ def test_cached_prompt_content_is_verified_on_every_use(
     result = runner.invoke(prompts_cli.prompt, ["review"])
     assert result.exit_code != 0 and "damaged" in result.output
     assert "Unreviewed change" not in result.output
+
+
+def _windows_dacl_protected(path: Path) -> bool:
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32.GetNamedSecurityInfoW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi32.GetNamedSecurityInfoW.restype = ctypes.c_uint32
+    advapi32.GetSecurityDescriptorControl.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_uint16),
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    advapi32.GetSecurityDescriptorControl.restype = ctypes.c_int
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
+
+    sd = ctypes.c_void_p()
+    error = advapi32.GetNamedSecurityInfoW(
+        str(path),
+        1,  # SE_FILE_OBJECT
+        4,  # DACL_SECURITY_INFORMATION
+        None,
+        None,
+        None,
+        None,
+        ctypes.byref(sd),
+    )
+    assert error == 0, f"GetNamedSecurityInfoW failed with error {error}"
+    try:
+        control = ctypes.c_uint16()
+        revision = ctypes.c_uint32()
+        ok = advapi32.GetSecurityDescriptorControl(
+            sd, ctypes.byref(control), ctypes.byref(revision)
+        )
+        assert ok, "GetSecurityDescriptorControl failed"
+        return bool(control.value & 0x1000)  # SE_DACL_PROTECTED
+    finally:
+        kernel32.LocalFree(sd)
+
+
+def test_fetch_propagates_permission_error_and_rejects_unexpected_files(
+    published, monkeypatch
+):
+    target = store.fetch("server/hdf5")
+    real_scandir = os.scandir
+
+    def deny_target(path="."):
+        if Path(path) == target:
+            raise PermissionError(13, "Access is denied", str(path))
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", deny_target)
+    with pytest.raises(PermissionError):
+        store.fetch("server/hdf5")
+
+    monkeypatch.setattr(os, "scandir", real_scandir)
+    (target / "unexpected.txt").write_text("extra")
+    with pytest.raises(ValueError, match="Cached component is damaged"):
+        store.fetch("server/hdf5")
+
+
+def test_staging_and_fetch_preserve_platform_permissions(published, tmp_path):
+    target = store.fetch("server/hdf5")
+    if sys.platform == "win32":
+        assert _windows_dacl_protected(target) == _windows_dacl_protected(target.parent)
+        assert not _windows_dacl_protected(target)
+    else:
+        staging = create_staging_directory(tmp_path, prefix=".perm-")
+        try:
+            assert staging.stat().st_mode & 0o777 == 0o700
+        finally:
+            staging.rmdir()
+
+
+def test_python_private_dacl_sddl_matcher_is_strict():
+    assert _is_python_private_dacl_sddl(
+        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)"
+    )
+    assert _is_python_private_dacl_sddl(
+        "D:PAI(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+    )
+    assert not _is_python_private_dacl_sddl(
+        "D:(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;OW)"
+    )
+    assert not _is_python_private_dacl_sddl(
+        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)(D;OICI;FA;;;BU)"
+    )
+    assert not _is_python_private_dacl_sddl(
+        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;S-1-5-21-1-2-3)"
+    )
+
+
+def _windows_effective_rights_for_sid(path: Path, sid_str: str) -> int:
+    class TrusteeW(ctypes.Structure):
+        _fields_ = [
+            ("pMultipleTrustee", ctypes.c_void_p),
+            ("MultipleTrusteeOperation", ctypes.c_uint32),
+            ("TrusteeForm", ctypes.c_uint32),
+            ("TrusteeType", ctypes.c_uint32),
+            ("ptstrName", ctypes.c_void_p),
+        ]
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    advapi32.ConvertStringSidToSidW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi32.ConvertStringSidToSidW.restype = ctypes.c_int
+    advapi32.GetNamedSecurityInfoW.argtypes = [
+        ctypes.c_wchar_p,
+        ctypes.c_uint32,
+        ctypes.c_uint32,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.c_void_p,
+        ctypes.POINTER(ctypes.c_void_p),
+    ]
+    advapi32.GetNamedSecurityInfoW.restype = ctypes.c_uint32
+    advapi32.GetEffectiveRightsFromAclW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.POINTER(TrusteeW),
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    advapi32.GetEffectiveRightsFromAclW.restype = ctypes.c_uint32
+    kernel32.LocalFree.argtypes = [ctypes.c_void_p]
+    kernel32.LocalFree.restype = ctypes.c_void_p
+
+    sid = ctypes.c_void_p()
+    assert advapi32.ConvertStringSidToSidW(sid_str, ctypes.byref(sid))
+    try:
+        dacl = ctypes.c_void_p()
+        sd = ctypes.c_void_p()
+        assert (
+            advapi32.GetNamedSecurityInfoW(
+                str(path), 1, 4, None, None, ctypes.byref(dacl), None, ctypes.byref(sd)
+            )
+            == 0
+        )
+        try:
+            trustee = TrusteeW(None, 0, 0, 2, sid)
+            mask = ctypes.c_uint32()
+            assert (
+                advapi32.GetEffectiveRightsFromAclW(
+                    dacl, ctypes.byref(trustee), ctypes.byref(mask)
+                )
+                == 0
+            )
+            return int(mask.value)
+        finally:
+            kernel32.LocalFree(sd)
+    finally:
+        kernel32.LocalFree(sid)
+
+
+def test_fetch_repairs_legacy_windows_private_cache_in_place(published, monkeypatch):
+    import shutil
+    import subprocess
+    import tempfile
+
+    from clio_kit.staging import restore_windows_inherited_dacl
+
+    target = store.fetch("server/hdf5")
+    child_file = target / "clio-server.toml"
+    original = child_file.read_bytes()
+    file_generic_read = 0x00120089
+    builtin_users_sid = "S-1-5-32-545"
+
+    if sys.platform == "win32" and sys.version_info >= (3, 13):
+        subprocess.run(
+            ["icacls", str(target.parent), "/grant", "BUILTIN\\Users:(OI)(CI)(RX)"],
+            check=True,
+            capture_output=True,
+        )
+
+    # Reproduce a 2.15.0 cache entry moved out of tempfile.TemporaryDirectory (0o700).
+    legacy_stage = Path(tempfile.mkdtemp(prefix=".legacy-", dir=target.parent))
+    try:
+        moved = legacy_stage / target.name
+        shutil.copytree(target, moved)
+        shutil.rmtree(target)
+        moved.rename(target)
+    finally:
+        if legacy_stage.exists():
+            shutil.rmtree(legacy_stage)
+
+    if sys.platform == "win32" and sys.version_info >= (3, 13):
+        assert _windows_dacl_protected(target)
+        before_mask = _windows_effective_rights_for_sid(child_file, builtin_users_sid)
+        assert (before_mask & file_generic_read) == 0
+    else:
+        assert restore_windows_inherited_dacl(target) is False
+
+    monkeypatch.setenv("CLIO_KIT_OFFLINE", "1")
+    reused = store.fetch("server/hdf5")
+    assert reused == target
+    if sys.platform == "win32" and sys.version_info >= (3, 13):
+        assert not _windows_dacl_protected(target)
+        assert not _windows_dacl_protected(child_file)
+        after_mask = _windows_effective_rights_for_sid(child_file, builtin_users_sid)
+        assert (after_mask & file_generic_read) == file_generic_read
+
+        # Intentional nonmatching protected ACL must be preserved untouched.
+        custom = target.parent / "custom-acl"
+        custom.mkdir()
+        (custom / "secret.txt").write_text("secret\n")
+        try:
+            subprocess.run(
+                ["icacls", str(custom), "/inheritance:d"],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["icacls", str(custom), "/remove:g", "BUILTIN\\Users"],
+                check=True,
+                capture_output=True,
+            )
+            subprocess.run(
+                ["icacls", str(custom), "/deny", "*S-1-5-32-546:(OI)(CI)(RX)"],
+                check=True,
+                capture_output=True,
+            )
+            assert restore_windows_inherited_dacl(custom) is False
+            assert _windows_dacl_protected(custom)
+            assert (
+                _windows_effective_rights_for_sid(
+                    custom / "secret.txt", builtin_users_sid
+                )
+                & file_generic_read
+            ) == 0
+        finally:
+            subprocess.run(
+                ["icacls", str(custom), "/reset", "/T", "/Q"],
+                check=False,
+                capture_output=True,
+            )
+
+        # Native Win32 repair failure must raise with operation, path, and code.
+        failed_stage = Path(tempfile.mkdtemp(prefix=".fail-", dir=target.parent))
+        try:
+            real_windll = ctypes.WinDLL
+
+            class FailingAdvapi32:
+                def __init__(self, wrapped):
+                    self._wrapped = wrapped
+
+                def __getattr__(self, name):
+                    if name == "SetNamedSecurityInfoW":
+
+                        class FailingSetInfo:
+                            argtypes = None
+                            restype = None
+
+                            def __call__(self, *_args):
+                                return 5  # ERROR_ACCESS_DENIED
+
+                        return FailingSetInfo()
+                    return getattr(self._wrapped, name)
+
+            def fake_windll(name, *args, **kwargs):
+                dll = real_windll(name, *args, **kwargs)
+                return FailingAdvapi32(dll) if name == "advapi32" else dll
+
+            monkeypatch.setattr(ctypes, "WinDLL", fake_windll)
+            with pytest.raises(PermissionError) as exc_info:
+                restore_windows_inherited_dacl(failed_stage)
+            assert "SetNamedSecurityInfoW" in str(exc_info.value)
+            assert str(failed_stage) in str(exc_info.value)
+            assert "5" in str(exc_info.value)
+        finally:
+            monkeypatch.undo()
+            shutil.rmtree(failed_stage, ignore_errors=True)
+    assert child_file.read_bytes() == original

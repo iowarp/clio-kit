@@ -5,10 +5,10 @@ from __future__ import annotations
 import json
 from pathlib import Path
 import shutil
-import tempfile
 
 from clio_kit.component_cache import guarded
 from clio_kit.component_store import artifact_path, catalogue, fetch
+from clio_kit.staging import staging_directory
 
 
 def validate_index(index: dict) -> None:
@@ -130,10 +130,8 @@ def fetch_native_package(name: str | tuple[str, ...], target: Path) -> dict:
     if any(parent.is_symlink() for parent in target.parents):
         raise ValueError("Refusing linked destination")
     target.parent.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(
-        prefix=".clio-marketplace-", dir=target.parent
-    ) as temporary:
-        staging = Path(temporary) / "marketplace"
+    with staging_directory(target.parent, prefix=".clio-marketplace-") as temporary:
+        staging = temporary / "marketplace"
         staging.mkdir()
         entries = []
         for package in names:

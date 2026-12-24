@@ -373,10 +373,17 @@ jobs:
       - name: Install the wheel, initialize, list and call
         shell: bash
         run: |
-          uv sync --frozen --extra verification
+          uv sync --frozen --dev --extra verification
           uv run --frozen python scripts/verify_server_smoke.py \
             --dist dist --output "$RUNNER_TEMP/os-smoke" \
             --servers compression --no-chains --no-contracts
+      - name: Windows cache ACL and upgrade reuse tests
+        if: matrix.os == 'windows-latest'
+        shell: bash
+        run: >-
+          uv run --frozen pytest
+          tests/test_component_store.py
+          tests/test_locked_server_launcher.py -q
 
   acceptance:
     name: Client acceptance
