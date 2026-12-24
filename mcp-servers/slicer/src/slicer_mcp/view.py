@@ -36,7 +36,7 @@ from .gcode.features import FEATURES, TRAVEL, legend
 from .gcode.parser import read_paths
 from .present import show_text
 from .slicing import layer_stats
-from .store import load_record, remember_view, slice_dir
+from .store import load_record, remember_view, slice_file
 
 VIEW_URI = "ui://slicer/layers"
 REOPEN_META = "ai.iowarp.clio/reopen"
@@ -183,7 +183,7 @@ def slice_layers(
             f"Layers are 0 to {len(layers) - 1}; asked for {first} to {last} step {step}. "
             "[layer_out_of_range]"
         )
-    binary = slice_dir(slice_id) / "layers.bin"
+    binary = slice_file(slice_id, "layers.bin")
     out: list[dict[str, Any]] = []
     sent = 0
     index = first

@@ -22,7 +22,7 @@ from .gcode.features import TRAVEL, label, legend
 from .gcode.parser import GcodeError, parse_gcode
 from .profiles.catalog import Catalog, PrusaCatalog
 from .profiles.select import choose, choose_print
-from .store import datadir, load_record, new_slice_id, save_record, slice_dir
+from .store import datadir, load_record, new_slice_id, save_record, slice_dir, slice_file
 
 #: The row of time no toolpath type owns: retracting, priming and Z moves.
 OTHER_MOVES = "other_moves"
@@ -361,6 +361,18 @@ def _layers_csv(record: dict[str, Any]) -> str:
     return buffer.getvalue()
 
 
+def _gcode_source(slice_id: str, record: dict[str, Any]) -> Path:
+    recorded = record.get("gcode")
+    if recorded:
+        candidate = Path(str(recorded))
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            pass
+    return slice_file(slice_id, "slice.gcode")
+
+
 def export(
     slice_id: str, fmt: str, path: str | None = None, overwrite: bool = False
 ) -> dict[str, Any]:
@@ -387,7 +399,7 @@ def export(
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
         if fmt == "gcode":
-            shutil.copyfile(record["gcode"], target)
+            shutil.copyfile(_gcode_source(slice_id, record), target)
         else:
             target.write_text(_layers_csv(record), encoding="utf-8", newline="")
     except OSError as exc:

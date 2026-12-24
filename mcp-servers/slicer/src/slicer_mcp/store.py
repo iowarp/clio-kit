@@ -7,9 +7,12 @@ view draws, see :mod:`.gcode.parser`), ``settings.ini`` (the flattened presets t
 slicer loaded) and ``slicer.log``. The view's last layer and visible types are saved in
 the record, so reopening the view shows what the person last saw.
 
-Folders live under ``SLICER_MCP_HOME`` when set, else ``$CLIO_KIT_CACHE_DIR/slicer``
-when the host supplies a nonblank Kit cache directory, else clio-kit's data folder
-(``platformdirs.user_data_dir("clio-kit")``, under ``slicer``). Nothing here expires.
+Folders live under ``SLICER_MCP_HOME`` when set, else ``$CLIO_KIT_DATA_DIR/slicer``
+when the host supplies a nonblank durable Kit data directory, else clio-kit's data
+folder (``platformdirs.user_data_dir("clio-kit")``, under ``slicer``). Saved slices are
+durable user data and never use ``CLIO_KIT_CACHE_DIR``. When ``CLIO_KIT_DATA_DIR`` is
+active without ``SLICER_MCP_HOME``, lookups by slice id also fall back read-only to the
+standalone default folder without copying files across homes. Nothing here expires.
 """
 
 from __future__ import annotations
@@ -27,26 +30,50 @@ from .errors import SlicerError
 
 SLICE_ID = re.compile(r"^s[0-9a-f]{10}$")
 ENV_HOME = "SLICER_MCP_HOME"
-KIT_CACHE_DIR_VAR = "CLIO_KIT_CACHE_DIR"
+KIT_DATA_DIR_VAR = "CLIO_KIT_DATA_DIR"
 RECORD = "record.json"
 
 
-def home() -> Path:
-    """The server's own folder: saved slices and the slicer's pinned settings folder.
+def _default_home() -> Path:
+    import platformdirs
 
-    Precedence: explicit ``SLICER_MCP_HOME``, then ``CLIO_KIT_CACHE_DIR/slicer``
-    when the host supplies a nonblank Kit cache directory, then the platform
-    user data directory (``<user data>/clio-kit/slicer``).
+    return Path(platformdirs.user_data_dir("clio-kit", appauthor=False)) / "slicer"
+
+
+def _same_path(first: Path, second: Path) -> bool:
+    try:
+        return first.resolve() == second.resolve()
+    except OSError:
+        return os.path.normcase(os.path.abspath(str(first))) == os.path.normcase(
+            os.path.abspath(str(second))
+        )
+
+
+def home() -> Path:
+    """The server's own durable folder: saved slices and the slicer's pinned settings folder.
+
+    Precedence: explicit ``SLICER_MCP_HOME``, then ``CLIO_KIT_DATA_DIR/slicer``
+    when the host supplies a nonblank durable Kit data directory, then the
+    platform user data directory (``<user data>/clio-kit/slicer``).
     """
     configured = os.environ.get(ENV_HOME, "").strip()
     if configured:
         return Path(configured).expanduser()
-    kit_cache = os.environ.get(KIT_CACHE_DIR_VAR, "").strip()
-    if kit_cache:
-        return Path(kit_cache).expanduser() / "slicer"
-    import platformdirs
+    kit_data = os.environ.get(KIT_DATA_DIR_VAR, "").strip()
+    if kit_data:
+        return Path(kit_data).expanduser() / "slicer"
+    return _default_home()
 
-    return Path(platformdirs.user_data_dir("clio-kit", appauthor=False)) / "slicer"
+
+def _read_homes() -> list[Path]:
+    primary = home()
+    if os.environ.get(ENV_HOME, "").strip():
+        return [primary]
+    if os.environ.get(KIT_DATA_DIR_VAR, "").strip():
+        legacy = _default_home()
+        if not _same_path(primary, legacy):
+            return [primary, legacy]
+    return [primary]
 
 
 def datadir(kind: str) -> Path:
@@ -60,12 +87,34 @@ def new_slice_id() -> str:
     return "s" + secrets.token_hex(5)
 
 
-def slice_dir(slice_id: str) -> Path:
+def _validate_slice_id(slice_id: str) -> str:
     if not SLICE_ID.match(slice_id or ""):
         raise SlicerError(
             "slice_id_invalid", f"{slice_id!r} is not a slice id (it looks like s0123456789)."
         )
-    return home() / "slices" / slice_id
+    return slice_id
+
+
+def slice_dir(slice_id: str) -> Path:
+    return home() / "slices" / _validate_slice_id(slice_id)
+
+
+def slice_file(slice_id: str, filename: str) -> Path:
+    """Locate a saved file (e.g. ``record.json``, ``layers.bin``, ``slice.gcode``) by slice id.
+
+    Checks the primary slice folder first, then falls back read-only to the
+    standalone default folder when ``CLIO_KIT_DATA_DIR`` is active without an
+    explicit ``SLICER_MCP_HOME`` override.
+    """
+    valid_id = _validate_slice_id(slice_id)
+    for root in _read_homes():
+        candidate = root / "slices" / valid_id / filename
+        try:
+            if candidate.is_file():
+                return candidate
+        except OSError:
+            continue
+    return home() / "slices" / valid_id / filename
 
 
 def save_record(record: dict[str, Any]) -> None:
@@ -94,8 +143,17 @@ def load_record(slice_id: str) -> dict[str, Any]:
     Raises:
         SlicerError: ``slice_id_invalid``, ``slice_not_found`` or ``slice_unreadable``.
     """
-    path = slice_dir(slice_id) / RECORD
-    if not path.is_file():
+    valid_id = _validate_slice_id(slice_id)
+    path: Path | None = None
+    for root in _read_homes():
+        candidate = root / "slices" / valid_id / RECORD
+        try:
+            if candidate.is_file():
+                path = candidate
+                break
+        except OSError:
+            continue
+    if path is None:
         raise SlicerError(
             "slice_not_found",
             f"No saved slice {slice_id}. Slice the model again with slice.",
@@ -121,6 +179,7 @@ def remember_view(slice_id: str, view: dict[str, Any]) -> dict[str, Any]:
 
 __all__ = [
     "ENV_HOME",
+    "KIT_DATA_DIR_VAR",
     "SLICE_ID",
     "datadir",
     "home",
@@ -129,4 +188,5 @@ __all__ = [
     "remember_view",
     "save_record",
     "slice_dir",
+    "slice_file",
 ]

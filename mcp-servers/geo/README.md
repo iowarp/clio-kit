@@ -95,7 +95,10 @@ and a legend.
   `add_layer`, `remove_layer`, `set_style` and `get_view` (camera, area in view
   and the selected feature).
 - **Saved views.** Each call saves its view under a view id (`g` and ten hex
-  digits) in clio-kit's data folder (`GEO_MCP_GLOBE_DIR` overrides it). A layer
+  digits) under `GEO_MCP_GLOBE_DIR`, else `$CLIO_KIT_DATA_DIR/geo/globe`, else
+  clio-kit's platform data folder (never `CLIO_KIT_CACHE_DIR`). Existing views
+  saved in the standalone default folder remain reopenable by id when
+  `CLIO_KIT_DATA_DIR` is enabled. A layer
   read from a file is saved as its path and read again on reopen; inline
   GeoJSON is saved as given. `show_on_globe(view="g…")` shows the saved layers
   again, which is also what the result declares a host should replay

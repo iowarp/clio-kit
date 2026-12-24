@@ -55,7 +55,9 @@ length and G-code line.
 - **Server tools only the view calls**: `slice_layers` (toolpaths in chunks) and
   `remember_slice_view` (the shown layer and types, so a reopen shows them).
 - **Reopen** (`ai.iowarp.clio/reopen`): `{title, slice_id}`; slices are saved under
-  `SLICER_MCP_HOME`, else `$CLIO_KIT_CACHE_DIR/slicer`, else clio-kit's data folder.
+  `SLICER_MCP_HOME`, else `$CLIO_KIT_DATA_DIR/slicer`, else clio-kit's platform
+  data folder (never `CLIO_KIT_CACHE_DIR`). Pre-existing slices in the standalone
+  default folder remain readable by id when `CLIO_KIT_DATA_DIR` is enabled.
 - **Paths** (`ai.iowarp.clio/paths`): `slice.model` is read on this machine;
   `export.path` is written on this machine.
 
