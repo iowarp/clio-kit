@@ -7,9 +7,9 @@ view draws, see :mod:`.gcode.parser`), ``settings.ini`` (the flattened presets t
 slicer loaded) and ``slicer.log``. The view's last layer and visible types are saved in
 the record, so reopening the view shows what the person last saw.
 
-Folders live in clio-kit's data folder (``platformdirs.user_data_dir("clio-kit")``,
-under ``slicer``), which a host that confines its servers lets them write;
-``SLICER_MCP_HOME`` overrides it. Nothing here expires.
+Folders live under ``SLICER_MCP_HOME`` when set, else ``$CLIO_KIT_CACHE_DIR/slicer``
+when the host supplies a nonblank Kit cache directory, else clio-kit's data folder
+(``platformdirs.user_data_dir("clio-kit")``, under ``slicer``). Nothing here expires.
 """
 
 from __future__ import annotations
@@ -27,14 +27,23 @@ from .errors import SlicerError
 
 SLICE_ID = re.compile(r"^s[0-9a-f]{10}$")
 ENV_HOME = "SLICER_MCP_HOME"
+KIT_CACHE_DIR_VAR = "CLIO_KIT_CACHE_DIR"
 RECORD = "record.json"
 
 
 def home() -> Path:
-    """The server's own folder: saved slices and the slicer's pinned settings folder."""
+    """The server's own folder: saved slices and the slicer's pinned settings folder.
+
+    Precedence: explicit ``SLICER_MCP_HOME``, then ``CLIO_KIT_CACHE_DIR/slicer``
+    when the host supplies a nonblank Kit cache directory, then the platform
+    user data directory (``<user data>/clio-kit/slicer``).
+    """
     configured = os.environ.get(ENV_HOME, "").strip()
     if configured:
         return Path(configured).expanduser()
+    kit_cache = os.environ.get(KIT_CACHE_DIR_VAR, "").strip()
+    if kit_cache:
+        return Path(kit_cache).expanduser() / "slicer"
     import platformdirs
 
     return Path(platformdirs.user_data_dir("clio-kit", appauthor=False)) / "slicer"

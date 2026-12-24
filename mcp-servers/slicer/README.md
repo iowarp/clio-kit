@@ -54,8 +54,8 @@ length and G-code line.
   `set_feature_visibility(visible_features | features)`, `pick_segment(x_mm, y_mm, layer?)`.
 - **Server tools only the view calls**: `slice_layers` (toolpaths in chunks) and
   `remember_slice_view` (the shown layer and types, so a reopen shows them).
-- **Reopen** (`ai.iowarp.clio/reopen`): `{title, slice_id}`; slices are saved in
-  clio-kit's data folder (`SLICER_MCP_HOME` overrides it).
+- **Reopen** (`ai.iowarp.clio/reopen`): `{title, slice_id}`; slices are saved under
+  `SLICER_MCP_HOME`, else `$CLIO_KIT_CACHE_DIR/slicer`, else clio-kit's data folder.
 - **Paths** (`ai.iowarp.clio/paths`): `slice.model` is read on this machine;
   `export.path` is written on this machine.
 
