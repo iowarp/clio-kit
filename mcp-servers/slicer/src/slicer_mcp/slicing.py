@@ -362,15 +362,21 @@ def _layers_csv(record: dict[str, Any]) -> str:
 
 
 def _gcode_source(slice_id: str, record: dict[str, Any]) -> Path:
+    unit_gcode = slice_file(slice_id, "slice.gcode")
+    try:
+        if unit_gcode.is_file():
+            return unit_gcode
+    except OSError:
+        pass
     recorded = record.get("gcode")
     if recorded:
         candidate = Path(str(recorded))
         try:
-            if candidate.is_file():
+            if candidate.parent.resolve() == unit_gcode.parent.resolve() and candidate.is_file():
                 return candidate
         except OSError:
             pass
-    return slice_file(slice_id, "slice.gcode")
+    return unit_gcode
 
 
 def export(

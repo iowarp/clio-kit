@@ -10,9 +10,12 @@ the record, so reopening the view shows what the person last saw.
 Folders live under ``SLICER_MCP_HOME`` when set, else ``$CLIO_KIT_DATA_DIR/slicer``
 when the host supplies a nonblank durable Kit data directory, else clio-kit's data
 folder (``platformdirs.user_data_dir("clio-kit")``, under ``slicer``). Saved slices are
-durable user data and never use ``CLIO_KIT_CACHE_DIR``. When ``CLIO_KIT_DATA_DIR`` is
-active without ``SLICER_MCP_HOME``, lookups by slice id also fall back read-only to the
-standalone default folder without copying files across homes. Nothing here expires.
+durable user data and never use ``CLIO_KIT_CACHE_DIR``. Under ``CLIO_KIT_DATA_DIR``,
+lookups stay isolated to that directory unless ``CLIO_KIT_LEGACY_DATA_FALLBACK=1`` opts
+into read-only lookup of pre-existing slices by id in the standalone default folder
+without copying files across homes. Each slice is resolved as an atomic unit via its
+``record.json`` so a primary slice never reads ``layers.bin`` or ``slice.gcode`` from a
+different same-id legacy slice. Nothing here expires.
 """
 
 from __future__ import annotations
@@ -31,7 +34,9 @@ from .errors import SlicerError
 SLICE_ID = re.compile(r"^s[0-9a-f]{10}$")
 ENV_HOME = "SLICER_MCP_HOME"
 KIT_DATA_DIR_VAR = "CLIO_KIT_DATA_DIR"
+KIT_LEGACY_DATA_FALLBACK_VAR = "CLIO_KIT_LEGACY_DATA_FALLBACK"
 RECORD = "record.json"
+VIEW_OVERLAY = "view.json"
 
 
 def _default_home() -> Path:
@@ -47,6 +52,14 @@ def _same_path(first: Path, second: Path) -> bool:
         return os.path.normcase(os.path.abspath(str(first))) == os.path.normcase(
             os.path.abspath(str(second))
         )
+
+
+def _legacy_fallback_enabled() -> bool:
+    return os.environ.get(KIT_LEGACY_DATA_FALLBACK_VAR, "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
 
 
 def home() -> Path:
@@ -69,7 +82,7 @@ def _read_homes() -> list[Path]:
     primary = home()
     if os.environ.get(ENV_HOME, "").strip():
         return [primary]
-    if os.environ.get(KIT_DATA_DIR_VAR, "").strip():
+    if os.environ.get(KIT_DATA_DIR_VAR, "").strip() and _legacy_fallback_enabled():
         legacy = _default_home()
         if not _same_path(primary, legacy):
             return [primary, legacy]
@@ -99,22 +112,50 @@ def slice_dir(slice_id: str) -> Path:
     return home() / "slices" / _validate_slice_id(slice_id)
 
 
-def slice_file(slice_id: str, filename: str) -> Path:
-    """Locate a saved file (e.g. ``record.json``, ``layers.bin``, ``slice.gcode``) by slice id.
-
-    Checks the primary slice folder first, then falls back read-only to the
-    standalone default folder when ``CLIO_KIT_DATA_DIR`` is active without an
-    explicit ``SLICER_MCP_HOME`` override.
-    """
+def _find_slice_dir(slice_id: str) -> Path | None:
+    """Locate the atomic slice folder owning ``record.json`` for ``slice_id``."""
     valid_id = _validate_slice_id(slice_id)
     for root in _read_homes():
-        candidate = root / "slices" / valid_id / filename
+        folder = root / "slices" / valid_id
         try:
-            if candidate.is_file():
-                return candidate
+            if (folder / RECORD).is_file():
+                return folder
         except OSError:
             continue
+    return None
+
+
+def slice_file(slice_id: str, filename: str) -> Path:
+    """Locate a saved file inside the slice's resolved unit folder.
+
+    Resolves the slice as a single unit via ``record.json`` so a primary record
+    lacking ``layers.bin`` or ``slice.gcode`` never borrows those files from a
+    different same-id legacy slice.
+    """
+    valid_id = _validate_slice_id(slice_id)
+    owner = _find_slice_dir(valid_id)
+    if owner is not None:
+        return owner / filename
     return home() / "slices" / valid_id / filename
+
+
+def _write_json_atomic(folder: Path, filename: str, payload: dict[str, Any], prefix: str) -> None:
+    folder.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=folder, prefix=prefix, suffix=".json")
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(payload, handle)
+    os.replace(tmp, folder / filename)
+
+
+def _load_view_overlay(primary_folder: Path) -> dict[str, Any] | None:
+    overlay = primary_folder / VIEW_OVERLAY
+    try:
+        if not overlay.is_file():
+            return None
+        data = json.loads(overlay.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def save_record(record: dict[str, Any]) -> None:
@@ -126,11 +167,10 @@ def save_record(record: dict[str, Any]) -> None:
     folder = slice_dir(str(record.get("slice_id")))
     record = {**record, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}
     try:
-        folder.mkdir(parents=True, exist_ok=True)
-        fd, tmp = tempfile.mkstemp(dir=folder, prefix=".record-", suffix=".json")
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(record, handle)
-        os.replace(tmp, folder / RECORD)
+        _write_json_atomic(folder, RECORD, record, ".record-")
+        overlay = folder / VIEW_OVERLAY
+        if overlay.exists():
+            overlay.unlink()
     except OSError as exc:
         raise SlicerError(
             "slice_not_saved", f"The slice could not be saved in {folder}: {exc}"
@@ -144,20 +184,13 @@ def load_record(slice_id: str) -> dict[str, Any]:
         SlicerError: ``slice_id_invalid``, ``slice_not_found`` or ``slice_unreadable``.
     """
     valid_id = _validate_slice_id(slice_id)
-    path: Path | None = None
-    for root in _read_homes():
-        candidate = root / "slices" / valid_id / RECORD
-        try:
-            if candidate.is_file():
-                path = candidate
-                break
-        except OSError:
-            continue
-    if path is None:
+    owner = _find_slice_dir(valid_id)
+    if owner is None:
         raise SlicerError(
             "slice_not_found",
             f"No saved slice {slice_id}. Slice the model again with slice.",
         )
+    path = owner / RECORD
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, json.JSONDecodeError) as exc:
@@ -166,20 +199,38 @@ def load_record(slice_id: str) -> dict[str, Any]:
         ) from exc
     if not isinstance(record, dict) or not isinstance(record.get("layers"), list):
         raise SlicerError("slice_unreadable", f"The saved slice {slice_id} is malformed.")
+    primary = slice_dir(valid_id)
+    if not _same_path(owner, primary):
+        overlay = _load_view_overlay(primary)
+        if overlay is not None:
+            record["view"] = {**(record.get("view") or {}), **overlay}
     return record
 
 
 def remember_view(slice_id: str, view: dict[str, Any]) -> dict[str, Any]:
     """Save the view's layer and visible types in the record; returns the record."""
-    record = load_record(slice_id)
-    record["view"] = {**(record.get("view") or {}), **view}
-    save_record(record)
+    valid_id = _validate_slice_id(slice_id)
+    owner = _find_slice_dir(valid_id)
+    record = load_record(valid_id)
+    merged_view = {**(record.get("view") or {}), **view}
+    record["view"] = merged_view
+    primary = slice_dir(valid_id)
+    if owner is not None and not _same_path(owner, primary):
+        try:
+            _write_json_atomic(primary, VIEW_OVERLAY, merged_view, ".view-")
+        except OSError as exc:
+            raise SlicerError(
+                "slice_not_saved", f"The slice view could not be saved in {primary}: {exc}"
+            ) from exc
+    else:
+        save_record(record)
     return record
 
 
 __all__ = [
     "ENV_HOME",
     "KIT_DATA_DIR_VAR",
+    "KIT_LEGACY_DATA_FALLBACK_VAR",
     "SLICE_ID",
     "datadir",
     "home",

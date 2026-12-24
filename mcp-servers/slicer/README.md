@@ -56,8 +56,11 @@ length and G-code line.
   `remember_slice_view` (the shown layer and types, so a reopen shows them).
 - **Reopen** (`ai.iowarp.clio/reopen`): `{title, slice_id}`; slices are saved under
   `SLICER_MCP_HOME`, else `$CLIO_KIT_DATA_DIR/slicer`, else clio-kit's platform
-  data folder (never `CLIO_KIT_CACHE_DIR`). Pre-existing slices in the standalone
-  default folder remain readable by id when `CLIO_KIT_DATA_DIR` is enabled.
+  data folder (never `CLIO_KIT_CACHE_DIR`). Under `CLIO_KIT_DATA_DIR`, lookups
+  stay isolated to that directory unless the host also sets
+  `CLIO_KIT_LEGACY_DATA_FALLBACK=1` for an ordinary default-home upgrade, which
+  allows read-only reopening of pre-existing slices by id from the standalone
+  default folder without copying files across homes.
 - **Paths** (`ai.iowarp.clio/paths`): `slice.model` is read on this machine;
   `export.path` is written on this machine.
 

@@ -184,6 +184,11 @@ def slice_layers(
             "[layer_out_of_range]"
         )
     binary = slice_file(slice_id, "layers.bin")
+    if not binary.is_file():
+        raise ToolError(
+            f"The saved toolpaths for slice {slice_id} are missing. Slice the model again. "
+            "[slice_unreadable]"
+        )
     out: list[dict[str, Any]] = []
     sent = 0
     index = first

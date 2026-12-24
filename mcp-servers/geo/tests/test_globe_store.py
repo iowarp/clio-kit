@@ -58,6 +58,32 @@ def test_store_dir_standalone_default_ignores_cache_dir(
     assert globe_store.store_dir() == expected
 
 
+@pytest.mark.parametrize("fallback", [None, "", "0", "false"])
+def test_isolated_clio_kit_data_dir_cannot_see_legacy_views(
+    fallback: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    legacy_root = tmp_path / "legacy-user-data" / "geo" / "globe"
+    legacy_root.mkdir(parents=True)
+    kit_data = tmp_path / "isolated-kit-data"
+
+    view_id = "g1122334455"
+    (legacy_root / f"{view_id}.json").write_text(
+        json.dumps({"id": view_id, "layers": []}), encoding="utf-8"
+    )
+
+    monkeypatch.delenv("GEO_MCP_GLOBE_DIR", raising=False)
+    monkeypatch.setenv("CLIO_KIT_DATA_DIR", str(kit_data))
+    if fallback is None:
+        monkeypatch.delenv("CLIO_KIT_LEGACY_DATA_FALLBACK", raising=False)
+    else:
+        monkeypatch.setenv("CLIO_KIT_LEGACY_DATA_FALLBACK", fallback)
+    monkeypatch.setattr(globe_store, "_default_store_dir", lambda: legacy_root)
+
+    with pytest.raises(globe_store.GlobeStoreError) as exc:
+        globe_store.load_view(view_id)
+    assert exc.value.reason == "view_not_found"
+
+
 async def test_preexisting_legacy_view_reopens_without_copy_and_survives_cache_wipe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -95,6 +121,7 @@ async def test_preexisting_legacy_view_reopens_without_copy_and_survives_cache_w
 
     monkeypatch.delenv("GEO_MCP_GLOBE_DIR", raising=False)
     monkeypatch.setenv("CLIO_KIT_DATA_DIR", str(kit_data))
+    monkeypatch.setenv("CLIO_KIT_LEGACY_DATA_FALLBACK", "1")
     monkeypatch.setenv("CLIO_KIT_CACHE_DIR", str(kit_cache))
     monkeypatch.setattr(globe_store, "_default_store_dir", lambda: legacy_root)
 
@@ -149,6 +176,7 @@ def test_explicit_override_does_not_read_legacy_default_dir(
 
     monkeypatch.setenv("GEO_MCP_GLOBE_DIR", str(explicit))
     monkeypatch.setenv("CLIO_KIT_DATA_DIR", str(tmp_path / "kit-data"))
+    monkeypatch.setenv("CLIO_KIT_LEGACY_DATA_FALLBACK", "1")
     monkeypatch.setattr(globe_store, "_default_store_dir", lambda: legacy_root)
 
     with pytest.raises(globe_store.GlobeStoreError) as exc:
@@ -169,6 +197,7 @@ def test_inaccessible_legacy_dir_returns_view_not_found(
 
     monkeypatch.delenv("GEO_MCP_GLOBE_DIR", raising=False)
     monkeypatch.setenv("CLIO_KIT_DATA_DIR", str(tmp_path / "kit-data"))
+    monkeypatch.setenv("CLIO_KIT_LEGACY_DATA_FALLBACK", "1")
     monkeypatch.setattr(globe_store, "_default_store_dir", lambda: legacy_root)
     monkeypatch.setattr(Path, "is_file", _guarded_is_file)
 

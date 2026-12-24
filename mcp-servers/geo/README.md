@@ -96,9 +96,11 @@ and a legend.
   and the selected feature).
 - **Saved views.** Each call saves its view under a view id (`g` and ten hex
   digits) under `GEO_MCP_GLOBE_DIR`, else `$CLIO_KIT_DATA_DIR/geo/globe`, else
-  clio-kit's platform data folder (never `CLIO_KIT_CACHE_DIR`). Existing views
-  saved in the standalone default folder remain reopenable by id when
-  `CLIO_KIT_DATA_DIR` is enabled. A layer
+  clio-kit's platform data folder (never `CLIO_KIT_CACHE_DIR`). Under
+  `CLIO_KIT_DATA_DIR`, lookups stay isolated to that directory unless the host
+  also sets `CLIO_KIT_LEGACY_DATA_FALLBACK=1` for an ordinary default-home
+  upgrade, which allows read-only reopening of pre-existing views by id from
+  the standalone default folder without copying files across homes. A layer
   read from a file is saved as its path and read again on reopen; inline
   GeoJSON is saved as given. `show_on_globe(view="g…")` shows the saved layers
   again, which is also what the result declares a host should replay

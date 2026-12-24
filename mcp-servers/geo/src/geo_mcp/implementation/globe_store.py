@@ -9,8 +9,9 @@ Records live under ``GEO_MCP_GLOBE_DIR`` when set, else
 ``$CLIO_KIT_DATA_DIR/geo/globe`` when the host supplies a nonblank durable Kit data
 directory, else clio-kit's own data folder (``platformdirs.user_data_dir("clio-kit")``,
 under ``geo/globe``). They are durable user data and never use ``CLIO_KIT_CACHE_DIR``.
-When ``CLIO_KIT_DATA_DIR`` is active without ``GEO_MCP_GLOBE_DIR``, ``load_view`` also
-falls back read-only to an existing view record by ID in the standalone default folder
+When ``CLIO_KIT_DATA_DIR`` is active without ``GEO_MCP_GLOBE_DIR``, ``load_view`` stays
+isolated to ``CLIO_KIT_DATA_DIR`` unless ``CLIO_KIT_LEGACY_DATA_FALLBACK=1`` opts into
+read-only lookup of pre-existing view records by ID in the standalone default folder
 without copying files across homes.
 """
 
@@ -28,6 +29,7 @@ from typing import Any
 VIEW_ID = re.compile(r"^g[0-9a-f]{10}$")
 ENV_GLOBE_DIR = "GEO_MCP_GLOBE_DIR"
 KIT_DATA_DIR_VAR = "CLIO_KIT_DATA_DIR"
+KIT_LEGACY_DATA_FALLBACK_VAR = "CLIO_KIT_LEGACY_DATA_FALLBACK"
 
 
 class GlobeStoreError(ValueError):
@@ -53,6 +55,14 @@ def _same_path(first: Path, second: Path) -> bool:
         )
 
 
+def _legacy_fallback_enabled() -> bool:
+    return os.environ.get(KIT_LEGACY_DATA_FALLBACK_VAR, "").strip().lower() in {
+        "1",
+        "true",
+        "yes",
+    }
+
+
 def store_dir() -> Path:
     """Where view records are written.
 
@@ -73,7 +83,7 @@ def _read_store_dirs() -> list[Path]:
     primary = store_dir()
     if os.environ.get(ENV_GLOBE_DIR, "").strip():
         return [primary]
-    if os.environ.get(KIT_DATA_DIR_VAR, "").strip():
+    if os.environ.get(KIT_DATA_DIR_VAR, "").strip() and _legacy_fallback_enabled():
         legacy = _default_store_dir()
         if not _same_path(primary, legacy):
             return [primary, legacy]
@@ -155,6 +165,7 @@ def load_view(view_id: str) -> dict[str, Any]:
 __all__ = [
     "ENV_GLOBE_DIR",
     "KIT_DATA_DIR_VAR",
+    "KIT_LEGACY_DATA_FALLBACK_VAR",
     "VIEW_ID",
     "GlobeStoreError",
     "load_view",

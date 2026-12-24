@@ -9,6 +9,7 @@ from pathlib import Path
 import platformdirs
 import pytest
 from fastmcp import Client
+from fastmcp.exceptions import ToolError
 
 from slicer_mcp import slicing, store
 from slicer_mcp.errors import SlicerError
@@ -81,6 +82,27 @@ def test_home_expands_tilde(monkeypatch: pytest.MonkeyPatch) -> None:
     assert store.home() == Path("~/slicer-override").expanduser()
 
 
+@pytest.mark.parametrize("fallback", [None, "", "0", "false"])
+def test_isolated_clio_kit_data_dir_cannot_see_legacy_slices(
+    fallback: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    legacy_home = tmp_path / "legacy-user-data" / "slicer"
+    monkeypatch.delenv("SLICER_MCP_HOME", raising=False)
+    monkeypatch.delenv("CLIO_KIT_DATA_DIR", raising=False)
+    monkeypatch.setattr(store, "_default_home", lambda: legacy_home)
+    seeded = make_record(legacy_home)
+
+    monkeypatch.setenv("CLIO_KIT_DATA_DIR", str(tmp_path / "isolated-kit-data"))
+    if fallback is None:
+        monkeypatch.delenv("CLIO_KIT_LEGACY_DATA_FALLBACK", raising=False)
+    else:
+        monkeypatch.setenv("CLIO_KIT_LEGACY_DATA_FALLBACK", fallback)
+
+    with pytest.raises(SlicerError) as exc:
+        store.load_record(seeded["slice_id"])
+    assert exc.value.reason == "slice_not_found"
+
+
 async def test_preexisting_legacy_slice_reads_files_without_copy_and_survives_cache_wipe(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -100,8 +122,9 @@ async def test_preexisting_legacy_slice_reads_files_without_copy_and_survives_ca
     assert (legacy_slice / "layers.bin").is_file()
     assert (legacy_slice / "slice.gcode").is_file()
 
-    # Switch to CLIO_KIT_DATA_DIR + CLIO_KIT_CACHE_DIR.
+    # Ordinary upgrade enables CLIO_KIT_LEGACY_DATA_FALLBACK=1 alongside CLIO_KIT_DATA_DIR.
     monkeypatch.setenv("CLIO_KIT_DATA_DIR", str(kit_data))
+    monkeypatch.setenv("CLIO_KIT_LEGACY_DATA_FALLBACK", "1")
     monkeypatch.setenv("CLIO_KIT_CACHE_DIR", str(kit_cache))
 
     # Reading by ID accesses legacy record, layers.bin and slice.gcode without copying.
@@ -113,15 +136,16 @@ async def test_preexisting_legacy_slice_reads_files_without_copy_and_survives_ca
         layers = await client.call_tool("slice_layers", {"slice_id": sid, "first": 0, "last": 2})
         assert len(layers.structured_content["layers"]) == 3
 
-        # Remembering view writes updated record.json to CLIO_KIT_DATA_DIR without copying
-        # layers.bin or slice.gcode across homes, and legacy record.json stays unmodified.
+        # Remembering view writes only a small view.json overlay to CLIO_KIT_DATA_DIR without
+        # copying record.json, layers.bin or slice.gcode across homes; legacy stays unmodified.
         await client.call_tool(
             "remember_slice_view",
             {"slice_id": sid, "layer": 2, "visible_features": ["external_perimeter"]},
         )
 
     new_slice = kit_data / "slicer" / "slices" / sid
-    assert (new_slice / "record.json").is_file()
+    assert (new_slice / "view.json").is_file()
+    assert not (new_slice / "record.json").exists()
     assert not (new_slice / "layers.bin").exists()
     assert not (new_slice / "slice.gcode").exists()
     assert json.loads((legacy_slice / "record.json").read_text(encoding="utf-8"))["view"] == {}
@@ -139,13 +163,54 @@ async def test_preexisting_legacy_slice_reads_files_without_copy_and_survives_ca
     slicing.export(sid, "gcode", str(out_gcode))
     assert out_gcode.read_bytes() == GCODE.read_bytes()
 
-    # Even if recorded gcode path is absent/stale, export resolves legacy slice.gcode by ID.
-    updated_record = store.load_record(sid)
-    updated_record["gcode"] = str(tmp_path / "moved-away" / "slice.gcode")
-    store.save_record(updated_record)
+    # Even if legacy record.json has a stale gcode path, export resolves legacy slice.gcode.
+    legacy_record_path = legacy_slice / "record.json"
+    legacy_data = json.loads(legacy_record_path.read_text(encoding="utf-8"))
+    legacy_data["gcode"] = str(tmp_path / "moved-away" / "slice.gcode")
+    legacy_record_path.write_text(json.dumps(legacy_data), encoding="utf-8")
     out_gcode_fallback = tmp_path / "exported-fallback.gcode"
     slicing.export(sid, "gcode", str(out_gcode_fallback))
     assert out_gcode_fallback.read_bytes() == GCODE.read_bytes()
+
+
+async def test_primary_slice_is_resolved_as_unit_and_never_borrows_same_id_legacy_files(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    legacy_home = tmp_path / "legacy-user-data" / "slicer"
+    kit_data = tmp_path / "kit-data"
+
+    # Seed a full legacy slice under a specific ID.
+    monkeypatch.delenv("SLICER_MCP_HOME", raising=False)
+    monkeypatch.delenv("CLIO_KIT_DATA_DIR", raising=False)
+    monkeypatch.setattr(store, "_default_home", lambda: legacy_home)
+    legacy_rec = make_record(legacy_home)
+    same_id = legacy_rec["slice_id"]
+
+    # Switch to CLIO_KIT_DATA_DIR with legacy fallback enabled and create a DIFFERENT
+    # primary slice under the same ID that lacks layers.bin and slice.gcode.
+    monkeypatch.setenv("CLIO_KIT_DATA_DIR", str(kit_data))
+    monkeypatch.setenv("CLIO_KIT_LEGACY_DATA_FALLBACK", "1")
+    primary_slice = kit_data / "slicer" / "slices" / same_id
+    primary_record = {
+        **legacy_rec,
+        "printer": "Primary MK4S",
+        "gcode": str(primary_slice / "slice.gcode"),
+    }
+    store.save_record(primary_record)
+    assert not (primary_slice / "layers.bin").exists()
+    assert not (primary_slice / "slice.gcode").exists()
+
+    assert store.load_record(same_id)["printer"] == "Primary MK4S"
+    assert store.slice_file(same_id, "layers.bin") == primary_slice / "layers.bin"
+    assert store.slice_file(same_id, "slice.gcode") == primary_slice / "slice.gcode"
+
+    async with Client(mcp) as client:
+        with pytest.raises(ToolError, match="slice_unreadable"):
+            await client.call_tool("slice_layers", {"slice_id": same_id, "first": 0, "last": 0})
+
+    with pytest.raises(SlicerError) as exc:
+        slicing.export(same_id, "gcode", str(tmp_path / "must-not-export-legacy.gcode"))
+    assert exc.value.reason == "export_failed"
 
 
 def test_explicit_override_does_not_read_legacy_default_dir(
@@ -162,6 +227,7 @@ def test_explicit_override_does_not_read_legacy_default_dir(
 
     monkeypatch.setenv("SLICER_MCP_HOME", str(explicit))
     monkeypatch.setenv("CLIO_KIT_DATA_DIR", str(tmp_path / "kit-data"))
+    monkeypatch.setenv("CLIO_KIT_LEGACY_DATA_FALLBACK", "1")
     with pytest.raises(SlicerError) as exc:
         store.load_record(seeded["slice_id"])
     assert exc.value.reason == "slice_not_found"
@@ -180,6 +246,7 @@ def test_inaccessible_legacy_dir_returns_slice_not_found(
 
     monkeypatch.delenv("SLICER_MCP_HOME", raising=False)
     monkeypatch.setenv("CLIO_KIT_DATA_DIR", str(tmp_path / "kit-data"))
+    monkeypatch.setenv("CLIO_KIT_LEGACY_DATA_FALLBACK", "1")
     monkeypatch.setattr(store, "_default_home", lambda: legacy_home)
     monkeypatch.setattr(Path, "is_file", _guarded_is_file)
 
