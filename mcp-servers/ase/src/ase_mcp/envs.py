@@ -26,6 +26,7 @@ from typing import Any
 from .errors import AseError
 
 ENV_DIR_VAR = "ASE_MCP_ENV_DIR"
+KIT_CACHE_DIR_VAR = "CLIO_KIT_CACHE_DIR"
 PACKAGE_DIR = Path(__file__).resolve().parent
 
 # What a first build downloads, measured on Linux x86-64 with CPU torch (approximate).
@@ -37,8 +38,18 @@ APPROX_SIZE = {
 
 
 def cache_root() -> Path:
-    if os.environ.get(ENV_DIR_VAR):
-        return Path(os.environ[ENV_DIR_VAR]).expanduser()
+    """Cache root for worker environments and copied worker code.
+
+    Precedence: explicit ``ASE_MCP_ENV_DIR``, then ``CLIO_KIT_CACHE_DIR/ase-mcp``
+    when the host supplies a nonblank Kit cache directory, then the platform
+    user cache directory (``<user cache>/clio-kit/ase-mcp``).
+    """
+    configured = os.environ.get(ENV_DIR_VAR, "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    kit_cache = os.environ.get(KIT_CACHE_DIR_VAR, "").strip()
+    if kit_cache:
+        return Path(kit_cache).expanduser() / "ase-mcp"
     from platformdirs import user_cache_dir
 
     return Path(user_cache_dir("clio-kit")) / "ase-mcp"

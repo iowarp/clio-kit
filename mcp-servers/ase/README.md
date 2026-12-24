@@ -102,8 +102,9 @@ environment build) is sent as MCP progress notifications.
 conflicts`). The wheel ships the server's own `pyproject.toml` and `uv.lock`
 (`ase_mcp/_project`, via hatch `force-include`); on first use of xtb/mace/uma the
 server runs `uv sync --frozen --no-dev --no-install-project --extra <x> --python
-<server python>` with `UV_PROJECT_ENVIRONMENT=<user cache>/clio-kit/ase-mcp/envs/<x>-<uv.lock
-hash>/venv` (`ASE_MCP_ENV_DIR` overrides the cache folder) under a file lock, so
+<server python>` with `UV_PROJECT_ENVIRONMENT=<cache>/envs/<x>-<uv.lock
+hash>/venv` (`ASE_MCP_ENV_DIR` first, else `$CLIO_KIT_CACHE_DIR/ase-mcp` when set,
+else `<user cache>/clio-kit/ase-mcp`) under a file lock, so
 concurrent first uses build once, and writes `ready.json`. The worker imports this
 package from a copy of its source (`<cache>/code/<hash>`) through `PYTHONPATH`, so the
 server's own site-packages never mix in. A new lock gets a new environment; old ones
