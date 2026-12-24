@@ -15,7 +15,10 @@ import pytest
 from clio_kit import component_store as store
 from clio_kit.client_install import install_for_client
 from clio_kit.release_components import fetch_native_package
-from clio_kit.staging import create_staging_directory
+from clio_kit.staging import (
+    _is_python_private_dacl_sddl,
+    create_staging_directory,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 BUILD = runpy.run_path(str(ROOT / "scripts/package_components.py"))["build_components"]
@@ -337,3 +340,49 @@ def test_staging_and_fetch_preserve_platform_permissions(published, tmp_path):
             assert staging.stat().st_mode & 0o777 == 0o700
         finally:
             staging.rmdir()
+
+
+def test_python_private_dacl_sddl_matcher_is_strict():
+    assert _is_python_private_dacl_sddl(
+        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)"
+    )
+    assert _is_python_private_dacl_sddl(
+        "D:PAI(A;OICI;FA;;;OW)(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)"
+    )
+    assert not _is_python_private_dacl_sddl(
+        "D:(A;ID;FA;;;SY)(A;ID;FA;;;BA)(A;ID;FA;;;OW)"
+    )
+    assert not _is_python_private_dacl_sddl(
+        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;OW)(D;OICI;FA;;;BU)"
+    )
+    assert not _is_python_private_dacl_sddl(
+        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;FA;;;S-1-5-21-1-2-3)"
+    )
+
+
+def test_fetch_repairs_legacy_windows_private_cache_in_place(published, monkeypatch):
+    if sys.platform != "win32" or sys.version_info < (3, 13):
+        pytest.skip("Windows Python 3.13+ NTFS DACL upgrade behavior")
+    import shutil
+    import tempfile
+
+    target = store.fetch("server/hdf5")
+    original = (target / "clio-server.toml").read_bytes()
+    # Reproduce a 2.15.0 cache entry moved out of tempfile.TemporaryDirectory (0o700).
+    legacy_stage = Path(tempfile.mkdtemp(prefix=".legacy-", dir=target.parent))
+    try:
+        moved = legacy_stage / target.name
+        shutil.copytree(target, moved)
+        shutil.rmtree(target)
+        moved.rename(target)
+    finally:
+        if legacy_stage.exists():
+            shutil.rmtree(legacy_stage)
+
+    assert _windows_dacl_protected(target)
+    monkeypatch.setenv("CLIO_KIT_OFFLINE", "1")
+    reused = store.fetch("server/hdf5")
+    assert reused == target
+    assert not _windows_dacl_protected(target)
+    assert not _windows_dacl_protected(target / "clio-server.toml")
+    assert (target / "clio-server.toml").read_bytes() == original

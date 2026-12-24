@@ -13,7 +13,10 @@ from pathlib import Path
 import click
 
 from clio_kit.cache_cli import CACHE_GROUP, clio_cache_root
-from clio_kit.staging import create_staging_directory
+from clio_kit.staging import (
+    create_staging_directory,
+    restore_windows_inherited_dacl,
+)
 from clio_kit.discovery import (
     discover_servers_in,
     is_servers_root,
@@ -356,6 +359,7 @@ def materialize_locked_server_project(
 
     if target.exists():
         verify_materialized(target)
+        restore_windows_inherited_dacl(target)
         return target
 
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -377,6 +381,7 @@ def materialize_locked_server_project(
             if not target.is_dir():
                 raise
         verify_materialized(target)
+        restore_windows_inherited_dacl(target)
         return target
     finally:
         if temporary.exists():

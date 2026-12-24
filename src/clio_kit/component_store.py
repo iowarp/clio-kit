@@ -17,7 +17,7 @@ import click
 
 from clio_kit.environment_locks import _FileLock
 from clio_kit.component_cache import guarded, record_use
-from clio_kit.staging import staging_directory
+from clio_kit.staging import restore_windows_inherited_dacl, staging_directory
 
 if TYPE_CHECKING:
     from clio_kit.component_source import Source
@@ -211,6 +211,7 @@ def fetch(key: str, index: dict | None = None) -> Path:
         raise ValueError("Invalid component artifact filename")
     target = artifact_path(key, data)
     if _verified(target, record):
+        restore_windows_inherited_dacl(target)
         record_use(
             key,
             data,
@@ -228,6 +229,7 @@ def fetch(key: str, index: dict | None = None) -> Path:
         time.sleep(0.1)
     try:
         if _verified(target, record):
+            restore_windows_inherited_dacl(target)
             return target
         if os.environ.get("CLIO_KIT_OFFLINE") == "1":
             raise ValueError(

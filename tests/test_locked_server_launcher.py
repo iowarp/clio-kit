@@ -192,6 +192,64 @@ def test_materialized_project_preserves_windows_acl_and_surfaces_permission_erro
         locked_server_project_identity(materialized)
 
 
+def test_materialize_repairs_legacy_windows_private_project_in_place(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reusing a 2.15.0 owner-only materialized project on Windows restores parent ACL inheritance."""
+    if sys.platform != "win32" or sys.version_info < (3, 13):
+        pytest.skip("Windows Python 3.13+ NTFS DACL upgrade behavior")
+    import shutil
+    import tempfile
+
+    server_path = tmp_path / "src-server" / "ase"
+    (server_path / "src").mkdir(parents=True)
+    (server_path / "pyproject.toml").write_text(
+        "[project]\nname = 'ase-mcp'\nversion = '1.0.0'\n",
+        encoding="utf-8",
+    )
+    (server_path / "uv.lock").write_text("version = 1\n", encoding="utf-8")
+    (server_path / "src" / "server.py").write_text("VALUE = 1\n", encoding="utf-8")
+    monkeypatch.setenv("CLIO_KIT_CACHE_DIR", str(tmp_path / "clio-cache"))
+
+    identity = locked_server_project_identity(server_path)
+    target = (
+        tmp_path / "clio-cache" / "mcp-projects" / "ase" / identity["project_sha256"]
+    ).resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    legacy = Path(tempfile.mkdtemp(dir=target.parent, prefix=".legacy.", suffix=".tmp"))
+    shutil.copytree(server_path, legacy, dirs_exist_ok=True)
+    os.replace(legacy, target)
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+
+    def is_protected(path: Path) -> bool:
+        sd = ctypes.c_void_p()
+        assert (
+            advapi32.GetNamedSecurityInfoW(
+                str(path), 1, 4, None, None, None, None, ctypes.byref(sd)
+            )
+            == 0
+        )
+        try:
+            control = ctypes.c_uint16()
+            revision = ctypes.c_uint32()
+            assert advapi32.GetSecurityDescriptorControl(
+                sd, ctypes.byref(control), ctypes.byref(revision)
+            )
+            return bool(control.value & 0x1000)
+        finally:
+            kernel32.LocalFree(sd)
+
+    assert is_protected(target)
+    reused = materialize_locked_server_project(server_path, identity=identity)
+    assert reused == target
+    assert not is_protected(target)
+    assert not is_protected(target / "src" / "server.py")
+    assert (target / "src" / "server.py").read_text(encoding="utf-8") == "VALUE = 1\n"
+
+
 def _legacy_v3_project_digest(project: Path) -> str:
     """Reproduce the ambiguous v3 stream for the structural-collision fixture."""
     digest = hashlib.sha256()
