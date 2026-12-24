@@ -389,7 +389,7 @@ def export(
         if fmt == "gcode":
             shutil.copyfile(record["gcode"], target)
         else:
-            target.write_text(_layers_csv(record), encoding="utf-8")
+            target.write_text(_layers_csv(record), encoding="utf-8", newline="")
     except OSError as exc:
         raise SlicerError("export_failed", f"{target} could not be written: {exc}") from exc
     return {
