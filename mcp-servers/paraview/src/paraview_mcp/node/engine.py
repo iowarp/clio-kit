@@ -8,12 +8,14 @@ from the manifest it had before the command started.
 from __future__ import annotations
 
 import copy
+import ctypes
 import difflib
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from . import colors, compat, data, manifest, ranges
+from . import colors, compat, data, manifest, messages, ranges
 from .animation import SceneAnimation
 from .camera import CameraCommands
 from .changes import ChangeLog
@@ -30,6 +32,57 @@ from .scripts import SceneScripts
 from .shown import SceneShown
 from .sources import SourceGrowth
 from .sources import set_property as _set_property
+
+
+class RendererError(RuntimeError):
+    """The node half created a render view with no usable OpenGL or OSMesa backend."""
+
+
+def _osmesa_missing(text: str) -> bool:
+    low = text.lower()
+    if (
+        "osmesa.dll not found" in low
+        or "osmesa is not installed" in low
+        or "failed to load osmesa" in low
+        or (
+            "osmesa" in low
+            and ("not found" in low or "cannot open" in low or "no such file" in low)
+        )
+    ):
+        return True
+    if sys.platform == "win32":
+        try:
+            ctypes.WinDLL("osmesa.dll")
+        except OSError:
+            return True
+    return False
+
+
+def renderer_problem(view: Any, said: list[str]) -> str | None:
+    """Native diagnostic summary if ``view`` has no usable offscreen renderer."""
+    get_rw = getattr(view, "GetRenderWindow", None)
+    if not callable(get_rw):
+        return None
+    rw = get_rw()
+    if rw is None:
+        return "ParaView created a render view without a render window."
+    get_cls = getattr(rw, "GetClassName", None)
+    cls = str(get_cls()) if callable(get_cls) else ""
+    supports_fn = getattr(rw, "SupportsOpenGL", None)
+    supports = bool(supports_fn()) if callable(supports_fn) else True
+    joined = "\n".join(line for line in said if line.strip())
+    if not supports:
+        return (
+            joined
+            or f"{cls or 'ParaView render window'} reported SupportsOpenGL() == 0."
+        )
+    if cls == "vtkOSOpenGLRenderWindow" and _osmesa_missing(joined):
+        return (
+            joined
+            or "vtkOSOpenGLRenderWindow fell back to OSMesa, but osmesa.dll could not be loaded."
+        )
+    return None
+
 
 EMPTY_SCENE = "empty"
 
@@ -104,7 +157,12 @@ class Engine(
         self.readers = readers or Readers()
         #: Each shared reader's generation this scene last moved to.
         self._read_at: dict[str, int] = {}
-        self.view = simple.CreateRenderView()
+        said: list[str] = []
+        with messages.said(said):
+            self.view = simple.CreateRenderView()
+        problem = renderer_problem(self.view, said)
+        if problem:
+            raise RendererError(problem)
         self.view.OrientationAxesVisibility = 1
         self._remote_threshold: float | None = None
         try:

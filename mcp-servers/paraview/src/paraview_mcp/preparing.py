@@ -13,15 +13,16 @@ from typing import Any
 
 from . import client, config, native
 from .config import Settings
-from .errors import ParaViewError
+from .errors import ParaViewError, no_renderer
 from .node_setup import (
+    GL_PROBE,
     PYINFO,
     build_script,
     gl_probe_script,
     parse_markers,
     platform_tags,
 )
-from .starting import StartLook, gone_error, wait_for_start
+from .starting import StartLook, _whole_lines, gone_error, wait_for_start
 from .transport import Completed, Transport, Watch
 
 #: Installer output that means the folder refused the write, not the index.
@@ -111,13 +112,33 @@ class NodePreparing:
     def _gl_args(self, transport: Transport, pvpython: str) -> list[str]:
         """Launcher switches pvpython needs to render offscreen on this host."""
         if self._native:
-            # Windows builds render offscreen through the desktop's own OpenGL.
-            return []
-        done = transport.run(
-            gl_probe_script(pvpython), label="Checking offscreen rendering"
+            done = native.gl_probe(pvpython, GL_PROBE, transport.watch)
+            if done.code == 0 and parse_markers(done.stdout).get("GL") == "ok":
+                return []
+            raise no_renderer(transport.where, _renderer_detail(done), native=True)
+        previous_watch = transport.watch
+        base = previous_watch or Watch()
+        transport.watch = Watch(
+            stall=min(base.stall, native.GL_PROBE_STALL),
+            cancelled=base.cancelled,
+            progress=base.progress,
         )
+        try:
+            done = transport.run(
+                gl_probe_script(pvpython), label="Checking offscreen rendering"
+            )
+        except ParaViewError as exc:
+            if exc.code != "setup_stalled":
+                raise
+            raise no_renderer(transport.where, exc.message, native=False) from exc
+        finally:
+            transport.watch = previous_watch
         mode = parse_markers(done.stdout).get("GLMODE")
-        return ["--mesa"] if mode == "mesa" else []
+        if mode == "native":
+            return []
+        if mode == "mesa":
+            return ["--mesa"]
+        raise no_renderer(transport.where, _renderer_detail(done), native=False)
 
     def _build(
         self, transport: Transport, folder: str, env: dict[str, Any], pvpython: str
@@ -316,7 +337,10 @@ class NodePreparing:
             f"{shlex.quote('[-]-name ' + slot + ' --idle-seconds')} >/dev/null 2>&1; "
             "then echo CLIO_ALIVE=1; else echo CLIO_ALIVE=0; fi\n"
         )
-        failure = "Traceback\\|another node half\\|pvserver join failed"
+        failure = (
+            "Traceback\\|another node half\\|pvserver join failed"
+            "\\|no usable offscreen OpenGL renderer"
+        )
 
         def look() -> StartLook:
             done = transport.run(
@@ -424,3 +448,24 @@ class NodePreparing:
 def _tail(done: Completed) -> str:
     text = (done.stderr.strip() or done.stdout.strip()).splitlines()
     return " ".join(text[-3:]) if text else f"exit status {done.code}"
+
+
+def _renderer_detail(done: Completed) -> str:
+    """Native diagnostic lines from a failed offscreen rendering probe."""
+    lines = [
+        line
+        for line in done.stderr.splitlines()
+        if line.strip()
+        and line.strip()
+        not in ("Trying offscreen rendering", "Trying the Mesa that ParaView ships")
+    ]
+    if lines:
+        return _whole_lines("\n".join(lines))
+    out = [
+        line
+        for line in done.stdout.splitlines()
+        if line.strip() and not line.startswith("CLIO_")
+    ]
+    if out:
+        return _whole_lines("\n".join(out))
+    return f"probe exited with status {done.code}"

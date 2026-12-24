@@ -391,7 +391,7 @@ def main(argv: list[str] | None = None) -> None:
 
     from .app import NodeApp
     from .delivery import coalesce_pushes, give_way
-    from .engine import Engine
+    from .engine import Engine, RendererError
     from .held import watch_held
     from .stage import Stage
 
@@ -407,7 +407,19 @@ def main(argv: list[str] | None = None) -> None:
             readers=readers,
         )
 
-    engine = make_engine()
+    try:
+        engine = make_engine()
+    except RendererError as exc:
+        print(f"no usable offscreen OpenGL renderer: {exc}", flush=True)
+        if porter is not None and porter.child.stdin is not None:
+            try:
+                porter.child.stdin.close()
+            except OSError:
+                pass
+        if _watchdog is not None:
+            _watchdog.terminate()
+        lock.close()
+        sys.exit(5)
     token = node_token()
     node = NodeApp(engine, token)
     give_way(node.shared)

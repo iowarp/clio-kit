@@ -66,3 +66,26 @@ def no_paraview(where: str, detail: str = "", remote: bool = False) -> ParaViewE
         f"{extra} The ParaView connector's values, which the person or the agent can "
         f"set, say where it is found: {options}",
     )
+
+
+def no_renderer(where: str, detail: str = "", *, native: bool = False) -> ParaViewError:
+    """Offscreen OpenGL/OSMesa rendering is not usable where ParaView runs."""
+    if native:
+        guidance = (
+            "Install or enable a graphics driver supporting OpenGL 3.2+, provide a "
+            "Windows OpenGL or OSMesa library (such as Mesa opengl32.dll beside "
+            "pvpython.exe or osmesa.dll on PATH), or "
+            f"{ELSEWHERE}."
+        )
+    else:
+        guidance = (
+            f"Install EGL, OSMesa, or OpenGL libraries {where}, set `prepare` to load "
+            f"them, or {ELSEWHERE}."
+        )
+    trimmed = detail.strip()
+    native_block = f"\nNative diagnostics:\n{trimmed}" if trimmed else ""
+    return ParaViewError(
+        "no_renderer",
+        f"ParaView cannot render offscreen {where}: no usable OpenGL or OSMesa "
+        f"renderer was found. {guidance}{native_block}",
+    )

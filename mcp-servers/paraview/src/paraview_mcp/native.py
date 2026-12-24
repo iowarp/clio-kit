@@ -127,6 +127,25 @@ def _run(command: list[str], watch: Watch, label: str) -> Completed:
         return Completed(1, "", exc.message)
 
 
+#: Bounded silence limit for the tiny offscreen OpenGL probe (never user renders).
+GL_PROBE_STALL = 30.0
+
+
+def gl_probe(pvpython: str, probe: str, watch: Watch | None = None) -> Completed:
+    """Run the offscreen rendering probe with a bounded stall timeout."""
+    base = watch or Watch()
+    probe_watch = Watch(
+        stall=min(base.stall, GL_PROBE_STALL),
+        cancelled=base.cancelled,
+        progress=base.progress,
+    )
+    return _run(
+        [pvpython, "--dr", "--force-offscreen-rendering", "-c", probe],
+        probe_watch,
+        "Checking offscreen rendering",
+    )
+
+
 def interrogate(pvpython: str, pyinfo: str, watch: Watch | None = None) -> Completed:
     """The version and Python facts, as the shell interrogation prints them."""
     watch = watch or Watch()
@@ -286,7 +305,12 @@ def started(folder: str, slot: str) -> tuple[dict[str, Any] | None, str | None]:
     log = _read(root / f"{slot}.log") or ""
     failed = any(
         mark in log
-        for mark in ("Traceback", "another node half", "pvserver join failed")
+        for mark in (
+            "Traceback",
+            "another node half",
+            "pvserver join failed",
+            "no usable offscreen OpenGL renderer",
+        )
     )
     return record, ("\n".join(log.splitlines()[-25:]) if failed else None)
 

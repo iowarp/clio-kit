@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import json
+import os
 import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from .errors import ParaViewError
+from .errors import ParaViewError, no_renderer
 
 _JOIN_FAILED = "pvserver join failed: "
+_NO_RENDERER = "no usable offscreen OpenGL renderer:"
 #: What the node half adds to a failed join while the address still takes
 #: connections (``node.main.LINK_WAITING``).
 LINK_WAITING = "so ParaView is waiting for the link to the pvserver"
@@ -52,6 +54,12 @@ def start_failure(where: str, log: str) -> ParaViewError:
                 "from the serve's status and pass it as pvserver to open_view (a "
                 "scene's reopen included); a saved address does not follow it.",
             )
+    if _NO_RENDERER in log:
+        return no_renderer(
+            where,
+            _whole_lines(log),
+            native=(where == "on this machine" and os.name == "nt"),
+        )
     return ParaViewError(
         "node_failed",
         f"The ParaView node half failed to start {where}:\n{_whole_lines(log)}",
@@ -115,6 +123,8 @@ def wait_for_start(
         # when it has also stopped writing.
         dead = 0 if seen.alive else dead + 1
         if dead >= 3 and now - changed >= 2 * every:
+            if _NO_RENDERER in (seen.tail or ""):
+                raise start_failure(where, seen.tail)
             raise ParaViewError(
                 "node_failed",
                 f"The ParaView node half stopped while starting {where}. Its log "
